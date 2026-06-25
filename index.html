@@ -424,7 +424,7 @@
     <span>Monitor de Perfis <small>by Líder</small></span>
   </div>
   <div class="topbar-actions">
-    <button class="btn btn-primary" onclick="openModal('modal-perfil')">＋ Novo Perfil</button>
+    <button class="btn btn-primary" onclick="abrirModalNovoPerfil()">＋ Novo Perfil</button>
   </div>
 </div>
 
@@ -501,7 +501,7 @@
   <div class="page" id="page-perfis">
     <div class="section-hdr">
       <h2>Perfis Cadastrados</h2>
-      <button class="btn btn-primary" onclick="openModal('modal-perfil')">＋ Novo Perfil</button>
+      <button class="btn btn-primary" onclick="abrirModalNovoPerfil()">＋ Novo Perfil</button>
     </div>
     <div class="toolbar">
       <div class="search-wrap">
@@ -864,6 +864,10 @@ let imgBase64    = null;
   renderRanking();
   renderFornecedores();
   renderCategorias();
+  // Popular select de fornecedores na conferência de nota
+  const confForn = document.getElementById('conf-forn');
+  confForn.innerHTML = '<option value="">— selecione —</option>';
+  fornecedores.forEach(f=>{ const o=document.createElement('option'); o.value=f.id; o.text=f.nome; confForn.appendChild(o); });
 })();
 
 // ══════════════════════════════════════════════
@@ -1084,8 +1088,7 @@ async function salvarPerfil(){
     if(nome_) cores.push({ nome: nome_, hex });
   });
 
-  const payload = {
-    codigo,
+  const payloadBase = {
     nome,
     categoria_id: document.getElementById('p-categoria').value || null,
     bitola: document.getElementById('p-bitola').value.trim(),
@@ -1095,10 +1098,12 @@ async function salvarPerfil(){
   };
 
   if(id){
-    const { error } = await sb.from('ecg_perfis').update(payload).eq('codigo', id);
+    // UPDATE: nunca inclui o campo 'codigo' (chave primária com FK) para evitar violação de constraint
+    const { error } = await sb.from('ecg_perfis').update(payloadBase).eq('codigo', id);
     if(error){ toast('Erro ao salvar: '+error.message,'err'); return; }
   } else {
-    const { error } = await sb.from('ecg_perfis').insert([payload]);
+    // INSERT: inclui o codigo apenas na criação
+    const { error } = await sb.from('ecg_perfis').insert([{ codigo, ...payloadBase }]);
     if(error){ toast('Erro ao salvar: '+error.message,'err'); return; }
   }
 
@@ -1796,20 +1801,18 @@ document.getElementById('modal-detalhe').addEventListener('click', e=>{
   if(e.target===e.currentTarget) closeModal('modal-detalhe');
 });
 
-// Populate cat select on perfil modal open
-document.getElementById('modal-perfil').addEventListener('click', ()=>{});
-document.querySelector('[onclick="openModal(\'modal-perfil\')"]').addEventListener('click', ()=>{
+// Conferência forn select populate
+window.addEventListener('load', ()=>{
+  renderCatSwatches();
+});
+
+function abrirModalNovoPerfil(){
   limparFormPerfil();
   populateCatSelect();
   if(!document.getElementById('cores-editor').children.length) addCorRow();
   renderCatSwatches();
-});
-// Confereência forn select populate
-window.addEventListener('load', ()=>{
-  const confForn = document.getElementById('conf-forn');
-  fornecedores.forEach(f=>{ const o=document.createElement('option'); o.value=f.id; o.text=f.nome; confForn.appendChild(o); });
-  renderCatSwatches();
-});
+  openModal('modal-perfil');
+}
 </script>
 </body>
 </html>
