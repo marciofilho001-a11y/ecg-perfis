@@ -263,12 +263,18 @@
   }
   .perfil-card:hover { border-color: var(--accent); transform: translateY(-2px); }
   .perfil-img {
-    width: 100%; height: 120px; object-fit: cover;
-    background: var(--surface);
+    width: 100%; height: 120px;
+    background: #2a2f3f;
     display: flex; align-items: center; justify-content: center;
     color: var(--muted); font-size: 28px;
+    overflow: hidden;
   }
-  .perfil-img img { width: 100%; height: 100%; object-fit: cover; }
+  .perfil-img img {
+    width: 100%; height: 100%;
+    object-fit: contain;
+    padding: 8px;
+    background: #2a2f3f;
+  }
   .perfil-body { padding: 14px; }
   .perfil-code { font-family: 'JetBrains Mono', monospace; font-size: 13px; font-weight: 600; color: var(--accent); }
   .perfil-name { font-size: 14px; font-weight: 600; margin-top: 2px; }
@@ -518,6 +524,7 @@
   <div class="page" id="page-historico">
     <div class="section-hdr">
       <h2>Histórico de Preços</h2>
+      <button class="btn btn-danger btn-sm" onclick="limparTodoHistorico()">🗑 Limpar tudo</button>
     </div>
     <div class="toolbar">
       <div class="search-wrap">
@@ -544,10 +551,11 @@
             <th>Preço Novo</th>
             <th>Variação</th>
             <th>Obs.</th>
+            <th></th>
           </tr>
         </thead>
         <tbody id="hist-body">
-          <tr><td colspan="9" style="text-align:center;color:var(--muted);padding:30px">Sem registros</td></tr>
+          <tr><td colspan="10" style="text-align:center;color:var(--muted);padding:30px">Sem registros</td></tr>
         </tbody>
       </table>
     </div>
@@ -1293,7 +1301,7 @@ function renderHistorico(){
 
   const tbody = document.getElementById('hist-body');
   if(!list.length){
-    tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;color:var(--muted);padding:30px">Sem registros</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="10" style="text-align:center;color:var(--muted);padding:30px">Sem registros</td></tr>';
     return;
   }
   tbody.innerHTML = list.map(h => {
@@ -1316,8 +1324,30 @@ function renderHistorico(){
       <td style="font-family:'JetBrains Mono',monospace;font-weight:600">R$ ${fmtR(h.preco_novo)}</td>
       <td>${badge}</td>
       <td style="color:var(--muted);font-size:12px">${h.obs||''}</td>
+      <td><button class="btn btn-danger btn-sm btn-icon" onclick="deletarRegistroHistorico(${h.id})" title="Apagar este registro">🗑</button></td>
     </tr>`;
   }).join('');
+}
+
+async function deletarRegistroHistorico(id){
+  if(!confirm('Apagar este registro de preço?')) return;
+  const { error } = await sb.from('ecg_historico_preco').delete().eq('id', id);
+  if(error){ toast('Erro ao apagar: '+error.message,'err'); return; }
+  toast('Registro apagado!');
+  await loadHistorico();
+  renderHistorico(); renderDashboard(); renderRanking(); renderPerfis();
+}
+
+async function limparTodoHistorico(){
+  const confirm1 = confirm('⚠️ Atenção! Isso vai apagar TODO o histórico de preços.\n\nTem certeza?');
+  if(!confirm1) return;
+  const confirm2 = confirm('Confirmação final: apagar TODOS os registros de preço permanentemente?');
+  if(!confirm2) return;
+  const { error } = await sb.from('ecg_historico_preco').delete().neq('id', 0);
+  if(error){ toast('Erro: '+error.message,'err'); return; }
+  toast('Histórico limpo!');
+  await loadHistorico();
+  renderHistorico(); renderDashboard(); renderRanking(); renderPerfis();
 }
 
 // ══════════════════════════════════════════════
@@ -1719,7 +1749,7 @@ function abrirDetalhe(codigo){
 
   document.getElementById('detalhe-titulo').textContent = `${p.codigo} — ${p.nome||''}`;
   document.getElementById('detalhe-corpo').innerHTML = `
-    ${p.imagem?`<img src="${p.imagem}" style="width:100%;height:160px;object-fit:cover;border-radius:10px;margin-bottom:16px">`:''}
+    ${p.imagem?`<div style="width:100%;height:160px;background:#2a2f3f;border-radius:10px;margin-bottom:16px;display:flex;align-items:center;justify-content:center;overflow:hidden"><img src="${p.imagem}" style="max-width:100%;max-height:100%;object-fit:contain;padding:12px"></div>`:''}
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
       ${cat?`<span class="badge badge-cat" style="background:${cat.cor}20;color:${cat.cor};border-color:${cat.cor}40">${cat.nome}</span>`:''}
       ${p.bitola?`<span class="badge badge-same">⚙️ ${p.bitola}</span>`:''}
