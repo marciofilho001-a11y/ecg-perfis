@@ -1,0 +1,1785 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ECG Glass — Monitor de Perfis</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap');
+
+  :root {
+    --bg:        #0f1117;
+    --surface:   #171b26;
+    --card:      #1e2333;
+    --border:    #2a3045;
+    --accent:    #3d8ef0;
+    --accent2:   #22d3a5;
+    --danger:    #f05252;
+    --warn:      #f0a832;
+    --text:      #e8eaf0;
+    --muted:     #6b7280;
+    --up:        #22d3a5;
+    --down:      #3d8ef0;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'Inter', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    font-size: 14px;
+  }
+
+  /* ── TOPBAR ── */
+  .topbar {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    height: 56px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+  }
+  .topbar-brand {
+    display: flex; align-items: center; gap: 10px;
+  }
+  .topbar-brand .logo {
+    width: 32px; height: 32px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 700; font-size: 13px; color: #fff;
+  }
+  .topbar-brand span { font-weight: 600; font-size: 15px; letter-spacing: .3px; }
+  .topbar-brand small { color: var(--muted); font-size: 11px; margin-left: 4px; }
+  .topbar-actions { display: flex; gap: 8px; }
+
+  /* ── NAV TABS ── */
+  .nav {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 0 24px;
+    display: flex;
+    gap: 2px;
+  }
+  .nav-tab {
+    padding: 10px 16px;
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--muted);
+    border-bottom: 2px solid transparent;
+    transition: all .15s;
+    white-space: nowrap;
+  }
+  .nav-tab:hover { color: var(--text); }
+  .nav-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+
+  /* ── LAYOUT ── */
+  .main { padding: 24px; max-width: 1400px; margin: 0 auto; }
+  .page { display: none; }
+  .page.active { display: block; }
+
+  /* ── CARDS ── */
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px;
+  }
+  .card-title {
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .8px;
+    color: var(--muted);
+    margin-bottom: 12px;
+  }
+
+  /* ── STAT CARDS ── */
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 14px;
+    margin-bottom: 24px;
+  }
+  .stat-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px 20px;
+  }
+  .stat-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; }
+  .stat-value { font-size: 28px; font-weight: 700; margin-top: 6px; font-family: 'JetBrains Mono', monospace; }
+  .stat-sub { font-size: 11px; color: var(--muted); margin-top: 4px; }
+  .stat-value.up { color: var(--danger); }
+  .stat-value.neutral { color: var(--accent); }
+
+  /* ── BUTTONS ── */
+  .btn {
+    padding: 8px 16px;
+    border-radius: 8px;
+    border: none;
+    cursor: pointer;
+    font-family: 'Inter', sans-serif;
+    font-size: 13px;
+    font-weight: 500;
+    transition: all .15s;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .btn-primary { background: var(--accent); color: #fff; }
+  .btn-primary:hover { background: #2b7de0; }
+  .btn-secondary { background: var(--border); color: var(--text); }
+  .btn-secondary:hover { background: #3a4060; }
+  .btn-success { background: var(--accent2); color: #0f1117; }
+  .btn-success:hover { background: #1bbf96; }
+  .btn-danger { background: var(--danger); color: #fff; font-size: 11px; padding: 5px 10px; }
+  .btn-sm { padding: 5px 12px; font-size: 12px; }
+  .btn-icon { padding: 7px; border-radius: 7px; }
+
+  /* ── FORMS ── */
+  .form-grid { display: grid; gap: 14px; }
+  .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .form-row-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; }
+  .form-group { display: flex; flex-direction: column; gap: 5px; }
+  .form-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); }
+  .form-input, .form-select, .form-textarea {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 9px 12px;
+    color: var(--text);
+    font-family: 'Inter', sans-serif;
+    font-size: 13px;
+    outline: none;
+    transition: border-color .15s;
+    width: 100%;
+  }
+  .form-input:focus, .form-select:focus, .form-textarea:focus {
+    border-color: var(--accent);
+  }
+  .form-textarea { resize: vertical; min-height: 70px; }
+  .form-select option { background: var(--surface); }
+
+  /* ── MODAL ── */
+  .modal-overlay {
+    display: none;
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,.65);
+    z-index: 200;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+  .modal-overlay.open { display: flex; }
+  .modal {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 28px;
+    width: 100%;
+    max-width: 560px;
+    max-height: 90vh;
+    overflow-y: auto;
+  }
+  .modal-header {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 20px;
+  }
+  .modal-title { font-size: 16px; font-weight: 600; }
+  .modal-close {
+    background: var(--border); border: none; color: var(--text);
+    width: 30px; height: 30px; border-radius: 6px;
+    cursor: pointer; font-size: 16px; display: flex; align-items: center; justify-content: center;
+  }
+
+  /* ── TABLE ── */
+  .table-wrap { overflow-x: auto; border-radius: 12px; border: 1px solid var(--border); }
+  table { width: 100%; border-collapse: collapse; }
+  thead th {
+    background: var(--surface);
+    padding: 10px 14px;
+    text-align: left;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .6px;
+    color: var(--muted);
+    border-bottom: 1px solid var(--border);
+    white-space: nowrap;
+  }
+  tbody tr {
+    border-bottom: 1px solid var(--border);
+    transition: background .1s;
+  }
+  tbody tr:last-child { border-bottom: none; }
+  tbody tr:hover { background: var(--surface); }
+  td { padding: 10px 14px; font-size: 13px; }
+
+  /* ── BADGE / PILL ── */
+  .badge {
+    display: inline-flex; align-items: center;
+    padding: 3px 9px; border-radius: 20px;
+    font-size: 11px; font-weight: 600;
+    white-space: nowrap;
+  }
+  .badge-up { background: rgba(240,82,82,.15); color: var(--danger); }
+  .badge-same { background: rgba(61,142,240,.12); color: var(--accent); }
+  .badge-down { background: rgba(34,211,165,.12); color: var(--accent2); }
+  .badge-cat {
+    background: rgba(61,142,240,.1);
+    color: var(--accent);
+    border: 1px solid rgba(61,142,240,.25);
+  }
+  .badge-color {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 3px 9px; border-radius: 20px;
+    font-size: 11px; font-weight: 600;
+    background: var(--surface); border: 1px solid var(--border);
+  }
+  .color-dot { width: 10px; height: 10px; border-radius: 50%; flex-shrink: 0; }
+
+  /* ── PERFIL CARD ── */
+  .perfis-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 16px;
+  }
+  .perfil-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    transition: border-color .15s, transform .15s;
+    cursor: pointer;
+  }
+  .perfil-card:hover { border-color: var(--accent); transform: translateY(-2px); }
+  .perfil-img {
+    width: 100%; height: 120px; object-fit: cover;
+    background: var(--surface);
+    display: flex; align-items: center; justify-content: center;
+    color: var(--muted); font-size: 28px;
+  }
+  .perfil-img img { width: 100%; height: 100%; object-fit: cover; }
+  .perfil-body { padding: 14px; }
+  .perfil-code { font-family: 'JetBrains Mono', monospace; font-size: 13px; font-weight: 600; color: var(--accent); }
+  .perfil-name { font-size: 14px; font-weight: 600; margin-top: 2px; }
+  .perfil-meta { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .perfil-prices { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
+  .perfil-price-row {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 7px 10px;
+    background: var(--surface);
+    border-radius: 7px;
+    border: 1px solid var(--border);
+  }
+  .price-label { font-size: 11px; color: var(--muted); }
+  .price-value { font-family: 'JetBrains Mono', monospace; font-size: 13px; font-weight: 600; color: var(--text); }
+  .perfil-actions { display: flex; gap: 6px; margin-top: 10px; }
+
+  /* ── SEARCH / FILTERS ── */
+  .toolbar {
+    display: flex; gap: 10px; flex-wrap: wrap;
+    margin-bottom: 18px; align-items: center;
+  }
+  .search-wrap {
+    position: relative; flex: 1; min-width: 200px;
+  }
+  .search-wrap input { padding-left: 36px; }
+  .search-icon {
+    position: absolute; left: 11px; top: 50%; transform: translateY(-50%);
+    color: var(--muted); pointer-events: none;
+  }
+
+  /* ── COMPARATIVO ── */
+  .compare-table-wrap { overflow-x: auto; }
+  .compare-table { min-width: 600px; }
+
+  /* ── HISTÓRICO VISUAL ── */
+  .hist-line {
+    display: flex; gap: 10px; align-items: flex-start;
+    padding: 10px 0; border-bottom: 1px solid var(--border);
+  }
+  .hist-line:last-child { border-bottom: none; }
+  .hist-dot {
+    width: 10px; height: 10px; border-radius: 50%;
+    background: var(--accent); margin-top: 4px; flex-shrink: 0;
+  }
+  .hist-dot.up { background: var(--danger); }
+  .hist-dot.down { background: var(--accent2); }
+  .hist-info { flex: 1; }
+  .hist-date { font-size: 11px; color: var(--muted); }
+  .hist-detail { font-size: 13px; margin-top: 2px; }
+
+  /* ── RANKING ── */
+  .rank-row {
+    display: flex; align-items: center; gap: 12px;
+    padding: 10px 0; border-bottom: 1px solid var(--border);
+  }
+  .rank-row:last-child { border-bottom: none; }
+  .rank-pos { font-family: 'JetBrains Mono', monospace; font-size: 18px; font-weight: 700; color: var(--border); width: 28px; flex-shrink: 0; }
+  .rank-bar-wrap { flex: 1; background: var(--surface); border-radius: 4px; height: 6px; overflow: hidden; }
+  .rank-bar { height: 100%; background: linear-gradient(90deg, var(--danger), var(--warn)); border-radius: 4px; }
+  .rank-pct { font-family: 'JetBrains Mono', monospace; font-size: 13px; font-weight: 600; color: var(--danger); width: 52px; text-align: right; flex-shrink: 0; }
+
+  /* ── NOTA (conferência) ── */
+  .nota-item {
+    display: grid;
+    grid-template-columns: 2fr 1fr 1fr 1fr auto;
+    gap: 10px;
+    align-items: center;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .nota-item:last-child { border-bottom: none; }
+  .nota-diff { font-family: 'JetBrains Mono', monospace; font-size: 13px; font-weight: 600; }
+  .nota-diff.ok { color: var(--accent2); }
+  .nota-diff.over { color: var(--danger); }
+
+  /* ── UPLOAD img ── */
+  .img-upload {
+    border: 2px dashed var(--border);
+    border-radius: 10px;
+    padding: 20px;
+    text-align: center;
+    cursor: pointer;
+    color: var(--muted);
+    font-size: 13px;
+    transition: border-color .15s;
+  }
+  .img-upload:hover { border-color: var(--accent); }
+  .img-upload input[type=file] { display: none; }
+  .img-preview {
+    width: 100%; height: 120px; object-fit: cover;
+    border-radius: 8px; margin-top: 10px;
+  }
+
+  /* ── EMPTY ── */
+  .empty { text-align: center; padding: 60px 20px; color: var(--muted); }
+  .empty-icon { font-size: 40px; margin-bottom: 12px; }
+  .empty p { font-size: 14px; }
+
+  /* ── TOAST ── */
+  .toast {
+    position: fixed; bottom: 24px; right: 24px;
+    background: var(--card); border: 1px solid var(--border);
+    border-radius: 10px; padding: 12px 18px;
+    font-size: 13px; z-index: 999;
+    display: none; align-items: center; gap: 8px;
+    box-shadow: 0 8px 32px rgba(0,0,0,.4);
+  }
+  .toast.show { display: flex; }
+  .toast.ok { border-left: 3px solid var(--accent2); }
+  .toast.err { border-left: 3px solid var(--danger); }
+
+  /* ── SECTION HEADER ── */
+  .section-hdr {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 16px; flex-wrap: wrap; gap: 8px;
+  }
+  .section-hdr h2 { font-size: 16px; font-weight: 600; }
+
+  /* ── COLOR SWATCH ── */
+  .swatch-grid { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .swatch {
+    width: 24px; height: 24px; border-radius: 50%;
+    border: 2px solid transparent;
+    cursor: pointer;
+    transition: border-color .15s, transform .15s;
+  }
+  .swatch:hover, .swatch.selected { border-color: #fff; transform: scale(1.15); }
+
+  .divider { border: none; border-top: 1px solid var(--border); margin: 20px 0; }
+
+  /* ── RESPONSIVE ── */
+  @media (max-width: 640px) {
+    .form-row, .form-row-3 { grid-template-columns: 1fr; }
+    .stats-grid { grid-template-columns: 1fr 1fr; }
+    .topbar { padding: 0 14px; }
+    .main { padding: 14px; }
+    .nav { padding: 0 14px; overflow-x: auto; }
+  }
+</style>
+</head>
+<body>
+
+<!-- TOPBAR -->
+<div class="topbar">
+  <div class="topbar-brand">
+    <div class="logo">ECG</div>
+    <span>Monitor de Perfis <small>by Líder</small></span>
+  </div>
+  <div class="topbar-actions">
+    <button class="btn btn-primary" onclick="openModal('modal-perfil')">＋ Novo Perfil</button>
+  </div>
+</div>
+
+<!-- NAV -->
+<div class="nav">
+  <div class="nav-tab active" onclick="goTab('dashboard')">📊 Dashboard</div>
+  <div class="nav-tab" onclick="goTab('perfis')">🗂️ Perfis</div>
+  <div class="nav-tab" onclick="goTab('historico')">📈 Histórico</div>
+  <div class="nav-tab" onclick="goTab('ranking')">🏆 Ranking Altas</div>
+  <div class="nav-tab" onclick="goTab('fornecedores')">🏭 Fornecedores</div>
+  <div class="nav-tab" onclick="goTab('conferencia')">🔍 Conferir Nota</div>
+  <div class="nav-tab" onclick="goTab('categorias')">🏷️ Categorias</div>
+</div>
+
+<div class="main">
+
+  <!-- ════════════════════ DASHBOARD ════════════════════ -->
+  <div class="page active" id="page-dashboard">
+    <div class="stats-grid">
+      <div class="stat-card">
+        <div class="stat-label">Total de Perfis</div>
+        <div class="stat-value neutral" id="stat-total">—</div>
+        <div class="stat-sub">cadastrados</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Atualizações</div>
+        <div class="stat-value neutral" id="stat-updates">—</div>
+        <div class="stat-sub">registros de preço</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Maior Alta Geral</div>
+        <div class="stat-value up" id="stat-maior-alta">—</div>
+        <div class="stat-sub" id="stat-maior-alta-sub">no período</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Fornecedores</div>
+        <div class="stat-value neutral" id="stat-forn">—</div>
+        <div class="stat-sub">cadastrados</div>
+      </div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:18px;">
+
+      <!-- Últimas atualizações -->
+      <div class="card">
+        <div class="card-title">🕐 Últimas Atualizações de Preço</div>
+        <div id="dash-ultimas">
+          <div class="empty"><div class="empty-icon">📭</div><p>Sem registros ainda</p></div>
+        </div>
+      </div>
+
+      <!-- Top altas -->
+      <div class="card">
+        <div class="card-title">🔥 Top 5 Maiores Altas (%)</div>
+        <div id="dash-top5">
+          <div class="empty"><div class="empty-icon">📭</div><p>Sem dados</p></div>
+        </div>
+      </div>
+
+    </div>
+
+    <hr class="divider">
+
+    <!-- Por categoria -->
+    <div class="card" style="margin-top:0">
+      <div class="card-title">📦 Panorama por Categoria</div>
+      <div id="dash-categorias">
+        <div class="empty"><div class="empty-icon">📭</div><p>Sem categorias</p></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ════════════════════ PERFIS ════════════════════ -->
+  <div class="page" id="page-perfis">
+    <div class="section-hdr">
+      <h2>Perfis Cadastrados</h2>
+      <button class="btn btn-primary" onclick="openModal('modal-perfil')">＋ Novo Perfil</button>
+    </div>
+    <div class="toolbar">
+      <div class="search-wrap">
+        <span class="search-icon">🔍</span>
+        <input class="form-input" id="search-perfis" placeholder="Buscar código, nome…" oninput="renderPerfis()">
+      </div>
+      <select class="form-select" id="filter-cat" onchange="renderPerfis()" style="width:160px">
+        <option value="">Categoria</option>
+      </select>
+      <select class="form-select" id="filter-forn" onchange="renderPerfis()" style="width:160px">
+        <option value="">Fornecedor</option>
+      </select>
+    </div>
+    <div class="perfis-grid" id="perfis-grid">
+      <div class="empty" style="grid-column:1/-1"><div class="empty-icon">🗂️</div><p>Nenhum perfil cadastrado ainda</p></div>
+    </div>
+  </div>
+
+  <!-- ════════════════════ HISTÓRICO ════════════════════ -->
+  <div class="page" id="page-historico">
+    <div class="section-hdr">
+      <h2>Histórico de Preços</h2>
+    </div>
+    <div class="toolbar">
+      <div class="search-wrap">
+        <span class="search-icon">🔍</span>
+        <input class="form-input" id="search-hist" placeholder="Código do perfil…" oninput="renderHistorico()">
+      </div>
+      <select class="form-select" id="filter-hist-forn" onchange="renderHistorico()" style="width:160px">
+        <option value="">Todos fornecedores</option>
+      </select>
+      <select class="form-select" id="filter-hist-cat" onchange="renderHistorico()" style="width:160px">
+        <option value="">Todas categorias</option>
+      </select>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Data</th>
+            <th>Código</th>
+            <th>Nome</th>
+            <th>Cor</th>
+            <th>Fornecedor</th>
+            <th>Preço Ant.</th>
+            <th>Preço Novo</th>
+            <th>Variação</th>
+            <th>Obs.</th>
+          </tr>
+        </thead>
+        <tbody id="hist-body">
+          <tr><td colspan="9" style="text-align:center;color:var(--muted);padding:30px">Sem registros</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ════════════════════ RANKING ════════════════════ -->
+  <div class="page" id="page-ranking">
+    <div class="section-hdr">
+      <h2>Ranking — Maiores Altas de Preço</h2>
+    </div>
+    <div class="toolbar">
+      <select class="form-select" id="rank-forn" onchange="renderRanking()" style="width:180px">
+        <option value="">Todos fornecedores</option>
+      </select>
+      <select class="form-select" id="rank-cat" onchange="renderRanking()" style="width:160px">
+        <option value="">Todas categorias</option>
+      </select>
+      <select class="form-select" id="rank-limit" onchange="renderRanking()" style="width:120px">
+        <option value="10">Top 10</option>
+        <option value="20">Top 20</option>
+        <option value="999">Todos</option>
+      </select>
+    </div>
+    <div class="card">
+      <div id="rank-list">
+        <div class="empty"><div class="empty-icon">🏆</div><p>Sem dados suficientes</p></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ════════════════════ FORNECEDORES ════════════════════ -->
+  <div class="page" id="page-fornecedores">
+    <div class="section-hdr">
+      <h2>Fornecedores</h2>
+      <button class="btn btn-primary" onclick="openModal('modal-forn')">＋ Novo Fornecedor</button>
+    </div>
+    <div id="forn-list-cards" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px"></div>
+  </div>
+
+  <!-- ════════════════════ CONFERIR NOTA ════════════════════ -->
+  <div class="page" id="page-conferencia">
+    <div class="section-hdr">
+      <h2>Conferência de Nota Fiscal</h2>
+    </div>
+    <div class="card" style="margin-bottom:18px">
+      <div class="card-title">Dados da Nota</div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Fornecedor</label>
+          <select class="form-select" id="conf-forn" onchange="loadConferenciaPerfis()">
+            <option value="">— selecione —</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Nº da Nota / Referência</label>
+          <input class="form-input" id="conf-nota-num" placeholder="NF-001234">
+        </div>
+      </div>
+    </div>
+
+    <div class="card" id="conf-itens-wrap" style="display:none">
+      <div class="section-hdr">
+        <div class="card-title">Itens da Nota</div>
+        <button class="btn btn-secondary btn-sm" onclick="addConfItem()">＋ Adicionar item</button>
+      </div>
+      <div style="display:grid;grid-template-columns:2fr 1fr 1fr 1fr auto;gap:10px;margin-bottom:8px">
+        <span style="font-size:11px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.5px">Perfil</span>
+        <span style="font-size:11px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.5px">Cor</span>
+        <span style="font-size:11px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.5px">Preço Nota</span>
+        <span style="font-size:11px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.5px">Divergência</span>
+        <span></span>
+      </div>
+      <div id="conf-itens"></div>
+      <hr class="divider">
+      <div style="display:flex;gap:10px;justify-content:flex-end">
+        <button class="btn btn-success" onclick="salvarConferencia()">💾 Salvar conferência</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ════════════════════ CATEGORIAS ════════════════════ -->
+  <div class="page" id="page-categorias">
+    <div class="section-hdr">
+      <h2>Categorias de Perfil</h2>
+      <button class="btn btn-primary" onclick="openModal('modal-cat')">＋ Nova Categoria</button>
+    </div>
+    <div id="cat-list" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px"></div>
+  </div>
+
+</div><!-- /main -->
+
+<!-- ════════════════ MODAIS ════════════════ -->
+
+<!-- Modal Perfil -->
+<div class="modal-overlay" id="modal-perfil">
+  <div class="modal" style="max-width:620px">
+    <div class="modal-header">
+      <span class="modal-title" id="modal-perfil-title">Novo Perfil</span>
+      <button class="modal-close" onclick="closeModal('modal-perfil')">✕</button>
+    </div>
+    <input type="hidden" id="edit-perfil-id">
+    <div class="form-grid">
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Código *</label>
+          <input class="form-input" id="p-codigo" placeholder="CT007">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Nome *</label>
+          <input class="form-input" id="p-nome" placeholder="Cantoneira 7x7">
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Categoria</label>
+          <select class="form-select" id="p-categoria">
+            <option value="">— sem categoria —</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Bitola / Espessura</label>
+          <input class="form-input" id="p-bitola" placeholder="1.20mm">
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Descrição</label>
+        <textarea class="form-textarea" id="p-descricao" placeholder="Informações adicionais…"></textarea>
+      </div>
+      <hr class="divider" style="margin:4px 0">
+      <div class="card-title">🎨 Variações de Cor</div>
+      <div id="cores-editor">
+        <!-- linhas de cor adicionadas dinamicamente -->
+      </div>
+      <button class="btn btn-secondary btn-sm" onclick="addCorRow()" style="align-self:flex-start">＋ Adicionar cor</button>
+      <hr class="divider" style="margin:4px 0">
+      <div class="form-group">
+        <label class="form-label">Foto do Perfil</label>
+        <div class="img-upload" onclick="document.getElementById('p-img-input').click()">
+          <input type="file" id="p-img-input" accept="image/*" onchange="handleImgUpload(event)">
+          <div id="img-upload-label">📷 Clique para adicionar foto</div>
+          <img id="img-preview" class="img-preview" style="display:none">
+        </div>
+      </div>
+    </div>
+    <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:20px">
+      <button class="btn btn-secondary" onclick="closeModal('modal-perfil')">Cancelar</button>
+      <button class="btn btn-primary" onclick="salvarPerfil()">💾 Salvar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal Atualizar Preço -->
+<div class="modal-overlay" id="modal-preco">
+  <div class="modal" style="max-width:480px">
+    <div class="modal-header">
+      <span class="modal-title">Atualizar Preço</span>
+      <button class="modal-close" onclick="closeModal('modal-preco')">✕</button>
+    </div>
+    <input type="hidden" id="preco-perfil-id">
+    <div class="form-grid">
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Código</label>
+          <input class="form-input" id="preco-codigo" disabled>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Cor</label>
+          <select class="form-select" id="preco-cor"></select>
+        </div>
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Fornecedor *</label>
+          <select class="form-select" id="preco-forn"></select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Preço Atual (R$/barra 6m)</label>
+          <input class="form-input" id="preco-atual" disabled placeholder="—">
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Novo Preço (R$/barra 6m) *</label>
+        <input class="form-input" id="preco-novo" type="number" step="0.01" placeholder="0,00" oninput="calcPreviewVariacao()">
+      </div>
+      <div id="preco-preview" style="display:none;padding:10px;background:var(--surface);border-radius:8px;border:1px solid var(--border)">
+        Variação: <span id="preco-preview-val" style="font-weight:700;font-family:'JetBrains Mono',monospace"></span>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Observação</label>
+        <input class="form-input" id="preco-obs" placeholder="Ex: reajuste fevereiro 2025">
+      </div>
+    </div>
+    <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:20px">
+      <button class="btn btn-secondary" onclick="closeModal('modal-preco')">Cancelar</button>
+      <button class="btn btn-success" onclick="salvarPreco()">💾 Registrar Preço</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal Fornecedor -->
+<div class="modal-overlay" id="modal-forn">
+  <div class="modal" style="max-width:420px">
+    <div class="modal-header">
+      <span class="modal-title" id="modal-forn-title">Novo Fornecedor</span>
+      <button class="modal-close" onclick="closeModal('modal-forn')">✕</button>
+    </div>
+    <input type="hidden" id="edit-forn-id">
+    <div class="form-grid">
+      <div class="form-group">
+        <label class="form-label">Nome *</label>
+        <input class="form-input" id="f-nome" placeholder="Aluperfil Ltda">
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">CNPJ</label>
+          <input class="form-input" id="f-cnpj" placeholder="00.000.000/0001-00">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Contato</label>
+          <input class="form-input" id="f-contato" placeholder="(47) 99999-0000">
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Observação</label>
+        <textarea class="form-textarea" id="f-obs"></textarea>
+      </div>
+    </div>
+    <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:20px">
+      <button class="btn btn-secondary" onclick="closeModal('modal-forn')">Cancelar</button>
+      <button class="btn btn-primary" onclick="salvarFornecedor()">💾 Salvar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal Categoria -->
+<div class="modal-overlay" id="modal-cat">
+  <div class="modal" style="max-width:380px">
+    <div class="modal-header">
+      <span class="modal-title" id="modal-cat-title">Nova Categoria</span>
+      <button class="modal-close" onclick="closeModal('modal-cat')">✕</button>
+    </div>
+    <input type="hidden" id="edit-cat-id">
+    <div class="form-grid">
+      <div class="form-group">
+        <label class="form-label">Nome *</label>
+        <input class="form-input" id="c-nome" placeholder="Cantoneiras">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Prefixo de Código</label>
+        <input class="form-input" id="c-prefixo" placeholder="CT">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Cor da categoria</label>
+        <div class="swatch-grid" id="cat-color-swatches">
+          <!-- swatches -->
+        </div>
+        <input type="hidden" id="c-cor" value="#3d8ef0">
+      </div>
+    </div>
+    <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:20px">
+      <button class="btn btn-secondary" onclick="closeModal('modal-cat')">Cancelar</button>
+      <button class="btn btn-primary" onclick="salvarCategoria()">💾 Salvar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Modal Detalhe Perfil -->
+<div class="modal-overlay" id="modal-detalhe">
+  <div class="modal" style="max-width:680px">
+    <div class="modal-header">
+      <span class="modal-title" id="detalhe-titulo">Detalhes do Perfil</span>
+      <button class="modal-close" onclick="closeModal('modal-detalhe')">✕</button>
+    </div>
+    <div id="detalhe-corpo"></div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<script>
+// ══════════════════════════════════════════════
+//   SUPABASE
+// ══════════════════════════════════════════════
+const SB_URL = 'https://xozrxppvroqiverzonmy.supabase.co';
+const SB_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InhvenJ4cHB2cm9xaXZlcnpvbm15Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3MDgzNTI3NDEsImV4cCI6MjAyMzkyODc0MX0.oF7JeD7D-UhBhNoL6FgTqCuVOG_bsB4qXE0HPWN8kTo';
+const sb = supabase.createClient(SB_URL, SB_KEY);
+
+// ══════════════════════════════════════════════
+//  STATE
+// ══════════════════════════════════════════════
+let perfis       = [];
+let historico    = [];
+let fornecedores = [];
+let categorias   = [];
+let imgBase64    = null;
+
+// ══════════════════════════════════════════════
+//  INIT
+// ══════════════════════════════════════════════
+(async function init(){
+  await Promise.all([loadFornecedores(), loadCategorias(), loadPerfis(), loadHistorico()]);
+  renderDashboard();
+  renderPerfis();
+  renderHistorico();
+  renderRanking();
+  renderFornecedores();
+  renderCategorias();
+})();
+
+// ══════════════════════════════════════════════
+//  LOADERS
+// ══════════════════════════════════════════════
+async function loadPerfis(){
+  const { data } = await sb.from('ecg_perfis').select('*').order('codigo');
+  perfis = data || [];
+}
+async function loadHistorico(){
+  const { data } = await sb.from('ecg_historico_preco').select('*').order('data_registro', { ascending:false });
+  historico = data || [];
+}
+async function loadFornecedores(){
+  const { data } = await sb.from('ecg_fornecedores').select('*').order('nome');
+  fornecedores = data || [];
+}
+async function loadCategorias(){
+  const { data } = await sb.from('ecg_categorias').select('*').order('nome');
+  categorias = data || [];
+}
+
+// ══════════════════════════════════════════════
+//  NAVEGAÇÃO
+// ══════════════════════════════════════════════
+function goTab(id){
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-tab').forEach(t => t.classList.remove('active'));
+  document.getElementById('page-'+id).classList.add('active');
+  event.currentTarget.classList.add('active');
+}
+function openModal(id){
+  document.getElementById(id).classList.add('open');
+}
+function closeModal(id){
+  document.getElementById(id).classList.remove('open');
+}
+
+// ══════════════════════════════════════════════
+//  TOAST
+// ══════════════════════════════════════════════
+function toast(msg, tipo='ok'){
+  const el = document.getElementById('toast');
+  el.textContent = (tipo==='ok'?'✅ ':'❌ ') + msg;
+  el.className = 'toast show ' + tipo;
+  setTimeout(()=>{ el.className='toast'; }, 3000);
+}
+
+// ══════════════════════════════════════════════
+//  DASHBOARD
+// ══════════════════════════════════════════════
+function renderDashboard(){
+  // Stats
+  document.getElementById('stat-total').textContent = perfis.length;
+  document.getElementById('stat-updates').textContent = historico.length;
+  document.getElementById('stat-forn').textContent = fornecedores.length;
+
+  // Maior alta
+  let maiorAlta = { pct:0, codigo:'' };
+  historico.forEach(h => {
+    if(h.preco_anterior && h.preco_novo){
+      const pct = ((h.preco_novo - h.preco_anterior)/h.preco_anterior)*100;
+      if(pct > maiorAlta.pct){ maiorAlta = { pct, codigo: h.codigo_perfil }; }
+    }
+  });
+  document.getElementById('stat-maior-alta').textContent = maiorAlta.pct ? '+'+maiorAlta.pct.toFixed(1)+'%' : '—';
+  document.getElementById('stat-maior-alta-sub').textContent = maiorAlta.codigo || 'no período';
+
+  // Últimas atualizações
+  const ul = document.getElementById('dash-ultimas');
+  const recentes = historico.slice(0, 8);
+  if(!recentes.length){ ul.innerHTML = '<div class="empty"><div class="empty-icon">📭</div><p>Sem registros</p></div>'; }
+  else {
+    ul.innerHTML = recentes.map(h => {
+      const pct = h.preco_anterior ? ((h.preco_novo - h.preco_anterior)/h.preco_anterior)*100 : null;
+      const badge = pct==null ? '' : pct>0
+        ? `<span class="badge badge-up">+${pct.toFixed(1)}%</span>`
+        : `<span class="badge badge-down">${pct.toFixed(1)}%</span>`;
+      return `<div class="hist-line">
+        <div class="hist-dot ${pct>0?'up':pct<0?'down':''}"></div>
+        <div class="hist-info">
+          <div style="display:flex;align-items:center;gap:8px">
+            <span style="font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--accent)">${h.codigo_perfil}</span>
+            ${badge}
+            <span style="font-size:12px;color:var(--muted)">${h.cor||''}</span>
+          </div>
+          <div style="display:flex;gap:6px;margin-top:2px;font-size:12px;color:var(--muted)">
+            <span>${formatDate(h.data_registro)}</span>
+            <span>·</span>
+            <span>${h.fornecedor_nome||'—'}</span>
+            <span>·</span>
+            <span style="color:var(--text)">R$ ${fmtR(h.preco_novo)}</span>
+          </div>
+        </div>
+      </div>`;
+    }).join('');
+  }
+
+  // Top 5
+  const top5el = document.getElementById('dash-top5');
+  const ranked = calcRanking(999);
+  if(!ranked.length){ top5el.innerHTML = '<div class="empty"><div class="empty-icon">📭</div><p>Sem dados</p></div>'; }
+  else {
+    top5el.innerHTML = ranked.slice(0,5).map((r,i) => `
+      <div class="rank-row">
+        <div class="rank-pos">${String(i+1).padStart(2,'0')}</div>
+        <div style="flex:1">
+          <div style="font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--accent)">${r.codigo}</div>
+          <div style="font-size:11px;color:var(--muted)">${r.cor||''} · ${r.fornecedor||''}</div>
+          <div class="rank-bar-wrap" style="margin-top:5px"><div class="rank-bar" style="width:${Math.min(r.pct,100)}%"></div></div>
+        </div>
+        <div class="rank-pct">+${r.pct.toFixed(1)}%</div>
+      </div>`).join('');
+  }
+
+  // Por categoria
+  const catEl = document.getElementById('dash-categorias');
+  if(!categorias.length){ catEl.innerHTML = '<div class="empty"><div class="empty-icon">📭</div><p>Sem categorias</p></div>'; return; }
+  catEl.innerHTML = `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px">` +
+    categorias.map(cat => {
+      const ps = perfis.filter(p => p.categoria_id === cat.id);
+      const hs = historico.filter(h => ps.some(p=>p.codigo===h.codigo_perfil));
+      const ultima = hs[0];
+      return `<div style="padding:14px;background:var(--surface);border-radius:10px;border-left:3px solid ${cat.cor||'var(--accent)'}">
+        <div style="font-size:12px;font-weight:600;color:${cat.cor||'var(--accent)'}">${cat.nome}</div>
+        <div style="font-size:24px;font-weight:700;font-family:'JetBrains Mono',monospace;margin:6px 0">${ps.length}</div>
+        <div style="font-size:11px;color:var(--muted)">perfis · ${hs.length} atualizações</div>
+        ${ultima?`<div style="font-size:11px;color:var(--muted);margin-top:4px">Último: ${formatDate(ultima.data_registro)}</div>`:''}
+      </div>`;
+    }).join('') + '</div>';
+}
+
+// ══════════════════════════════════════════════
+//  PERFIS
+// ══════════════════════════════════════════════
+function renderPerfis(){
+  const q = (document.getElementById('search-perfis').value||'').toLowerCase();
+  const cat = document.getElementById('filter-cat').value;
+  const forn = document.getElementById('filter-forn').value;
+
+  // Populate selects
+  const catSel = document.getElementById('filter-cat');
+  const fSel = document.getElementById('filter-forn');
+  if(catSel.options.length <= 1){
+    categorias.forEach(c=>{ const o=document.createElement('option'); o.value=c.id; o.text=c.nome; catSel.appendChild(o); });
+  }
+  if(fSel.options.length <= 1){
+    fornecedores.forEach(f=>{ const o=document.createElement('option'); o.value=f.id; o.text=f.nome; fSel.appendChild(o); });
+  }
+
+  let list = perfis.filter(p => {
+    const matchQ = !q || p.codigo.toLowerCase().includes(q) || (p.nome||'').toLowerCase().includes(q);
+    const matchCat = !cat || p.categoria_id == cat;
+    // forn filter: check if any historico entry for this perfil has this fornecedor
+    const matchForn = !forn || historico.some(h => h.codigo_perfil===p.codigo && h.fornecedor_id==forn);
+    return matchQ && matchCat && matchForn;
+  });
+
+  const grid = document.getElementById('perfis-grid');
+  if(!list.length){
+    grid.innerHTML = '<div class="empty" style="grid-column:1/-1"><div class="empty-icon">🔍</div><p>Nenhum perfil encontrado</p></div>';
+    return;
+  }
+
+  grid.innerHTML = list.map(p => {
+    const catObj = categorias.find(c=>c.id===p.categoria_id);
+    const cores = p.cores ? JSON.parse(p.cores) : [];
+    const hist = historico.filter(h=>h.codigo_perfil===p.codigo);
+
+    // Último preço por cor+forn
+    const precosHtml = cores.slice(0,3).map(cor => {
+      const hs = hist.filter(h=>h.cor===cor.nome).sort((a,b)=>new Date(b.data_registro)-new Date(a.data_registro));
+      const ultimo = hs[0];
+      return `<div class="perfil-price-row">
+        <div style="display:flex;align-items:center;gap:6px">
+          <div class="color-dot" style="background:${cor.hex}"></div>
+          <span class="price-label">${cor.nome}</span>
+        </div>
+        <span class="price-value">${ultimo ? 'R$ '+fmtR(ultimo.preco_novo) : '—'}</span>
+      </div>`;
+    }).join('');
+
+    return `<div class="perfil-card" onclick="abrirDetalhe('${p.codigo}')">
+      <div class="perfil-img">
+        ${p.imagem ? `<img src="${p.imagem}" alt="${p.codigo}">` : '📐'}
+      </div>
+      <div class="perfil-body">
+        <div class="perfil-code">${p.codigo}</div>
+        <div class="perfil-name">${p.nome||'—'}</div>
+        <div class="perfil-meta">
+          ${catObj?`<span class="badge badge-cat" style="background:${catObj.cor}20;color:${catObj.cor};border-color:${catObj.cor}40">${catObj.nome}</span>`:''}
+          ${p.bitola?`<span class="badge badge-same">${p.bitola}</span>`:''}
+          <span class="badge badge-same">${hist.length} reg.</span>
+        </div>
+        ${precosHtml ? `<div class="perfil-prices">${precosHtml}</div>` : ''}
+        <div class="perfil-actions" onclick="event.stopPropagation()">
+          <button class="btn btn-success btn-sm" onclick="abrirModalPreco('${p.codigo}')">💰 Preço</button>
+          <button class="btn btn-secondary btn-sm" onclick="editarPerfil('${p.codigo}')">✏️</button>
+          <button class="btn btn-danger btn-sm" onclick="deletarPerfil('${p.codigo}')">🗑</button>
+        </div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+async function salvarPerfil(){
+  const id = document.getElementById('edit-perfil-id').value;
+  const codigo = document.getElementById('p-codigo').value.trim().toUpperCase();
+  const nome = document.getElementById('p-nome').value.trim();
+  if(!codigo){ toast('Código obrigatório','err'); return; }
+
+  // Cores
+  const coresRows = document.querySelectorAll('.cor-row');
+  const cores = [];
+  coresRows.forEach(r => {
+    const nome_ = r.querySelector('.cor-nome').value.trim();
+    const hex = r.querySelector('.cor-hex').value;
+    if(nome_) cores.push({ nome: nome_, hex });
+  });
+
+  const payload = {
+    codigo,
+    nome,
+    categoria_id: document.getElementById('p-categoria').value || null,
+    bitola: document.getElementById('p-bitola').value.trim(),
+    descricao: document.getElementById('p-descricao').value.trim(),
+    cores: JSON.stringify(cores),
+    imagem: imgBase64 || (id ? perfis.find(p=>p.codigo===id)?.imagem : null),
+  };
+
+  if(id){
+    const { error } = await sb.from('ecg_perfis').update(payload).eq('codigo', id);
+    if(error){ toast('Erro ao salvar: '+error.message,'err'); return; }
+  } else {
+    const { error } = await sb.from('ecg_perfis').insert([payload]);
+    if(error){ toast('Erro ao salvar: '+error.message,'err'); return; }
+  }
+
+  toast('Perfil salvo!');
+  closeModal('modal-perfil');
+  await loadPerfis(); await loadHistorico();
+  renderPerfis(); renderDashboard();
+  limparFormPerfil();
+}
+
+function editarPerfil(codigo){
+  const p = perfis.find(x=>x.codigo===codigo);
+  if(!p) return;
+  document.getElementById('modal-perfil-title').textContent = 'Editar Perfil';
+  document.getElementById('edit-perfil-id').value = p.codigo;
+  document.getElementById('p-codigo').value = p.codigo;
+  document.getElementById('p-nome').value = p.nome||'';
+  document.getElementById('p-bitola').value = p.bitola||'';
+  document.getElementById('p-descricao').value = p.descricao||'';
+  // Categoria select
+  populateCatSelect();
+  document.getElementById('p-categoria').value = p.categoria_id||'';
+  // Cores
+  const cores = p.cores ? JSON.parse(p.cores) : [];
+  document.getElementById('cores-editor').innerHTML = '';
+  cores.forEach(c => addCorRow(c.nome, c.hex));
+  // Imagem
+  imgBase64 = null;
+  if(p.imagem){
+    document.getElementById('img-preview').src = p.imagem;
+    document.getElementById('img-preview').style.display='block';
+    document.getElementById('img-upload-label').style.display='none';
+  } else {
+    document.getElementById('img-preview').style.display='none';
+    document.getElementById('img-upload-label').style.display='block';
+  }
+  openModal('modal-perfil');
+}
+
+async function deletarPerfil(codigo){
+  if(!confirm(`Remover perfil ${codigo} e todo seu histórico?`)) return;
+  await sb.from('ecg_historico_preco').delete().eq('codigo_perfil', codigo);
+  await sb.from('ecg_perfis').delete().eq('codigo', codigo);
+  toast('Perfil removido');
+  await loadPerfis(); await loadHistorico();
+  renderPerfis(); renderDashboard();
+}
+
+function limparFormPerfil(){
+  document.getElementById('edit-perfil-id').value='';
+  document.getElementById('p-codigo').value='';
+  document.getElementById('p-nome').value='';
+  document.getElementById('p-bitola').value='';
+  document.getElementById('p-descricao').value='';
+  document.getElementById('cores-editor').innerHTML='';
+  imgBase64=null;
+  document.getElementById('img-preview').style.display='none';
+  document.getElementById('img-upload-label').style.display='block';
+  document.getElementById('modal-perfil-title').textContent='Novo Perfil';
+}
+
+// ── Cores Editor ──
+function addCorRow(nome='', hex='#cccccc'){
+  const div = document.createElement('div');
+  div.className='cor-row';
+  div.style.cssText='display:grid;grid-template-columns:1fr 48px 28px;gap:8px;align-items:center;margin-bottom:8px';
+  div.innerHTML=`
+    <input class="form-input cor-nome" placeholder="Nome da cor (ex: Bronze)" value="${nome}">
+    <input type="color" class="cor-hex" value="${hex}" style="width:48px;height:38px;border-radius:8px;border:1px solid var(--border);background:var(--surface);cursor:pointer;padding:2px">
+    <button class="btn btn-danger btn-icon" onclick="this.closest('.cor-row').remove()" style="padding:6px 8px">✕</button>`;
+  document.getElementById('cores-editor').appendChild(div);
+}
+
+// ── Imagem ──
+function handleImgUpload(e){
+  const file = e.target.files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    imgBase64 = ev.target.result;
+    document.getElementById('img-preview').src = imgBase64;
+    document.getElementById('img-preview').style.display = 'block';
+    document.getElementById('img-upload-label').style.display = 'none';
+  };
+  reader.readAsDataURL(file);
+}
+
+// ══════════════════════════════════════════════
+//  PREÇOS
+// ══════════════════════════════════════════════
+function abrirModalPreco(codigo){
+  const p = perfis.find(x=>x.codigo===codigo);
+  if(!p) return;
+  document.getElementById('preco-perfil-id').value = p.codigo;
+  document.getElementById('preco-codigo').value = p.codigo;
+
+  // Cors
+  const corSel = document.getElementById('preco-cor');
+  corSel.innerHTML = '<option value="">— sem cor —</option>';
+  const cores = p.cores ? JSON.parse(p.cores) : [];
+  cores.forEach(c=>{ const o=document.createElement('option'); o.value=c.nome; o.text=c.nome; corSel.appendChild(o); });
+  corSel.onchange = () => preencherPrecoAtual(p.codigo);
+
+  // Forns
+  const fSel = document.getElementById('preco-forn');
+  fSel.innerHTML = '<option value="">— selecione —</option>';
+  fornecedores.forEach(f=>{ const o=document.createElement('option'); o.value=f.id; o.text=f.nome; fSel.appendChild(o); });
+  fSel.onchange = () => preencherPrecoAtual(p.codigo);
+
+  document.getElementById('preco-novo').value='';
+  document.getElementById('preco-obs').value='';
+  document.getElementById('preco-preview').style.display='none';
+  preencherPrecoAtual(p.codigo);
+  openModal('modal-preco');
+}
+
+function preencherPrecoAtual(codigo){
+  const cor = document.getElementById('preco-cor').value;
+  const forn = document.getElementById('preco-forn').value;
+  const hs = historico.filter(h=>h.codigo_perfil===codigo && (!cor||h.cor===cor) && (!forn||h.fornecedor_id==forn))
+    .sort((a,b)=>new Date(b.data_registro)-new Date(a.data_registro));
+  document.getElementById('preco-atual').value = hs[0] ? 'R$ '+fmtR(hs[0].preco_novo) : '—';
+  document.getElementById('preco-preview').style.display='none';
+}
+
+function calcPreviewVariacao(){
+  const novoVal = parseFloat(document.getElementById('preco-novo').value);
+  const atualStr = document.getElementById('preco-atual').value.replace('R$ ','').replace(',','.');
+  const atualVal = parseFloat(atualStr);
+  const prev = document.getElementById('preco-preview');
+  const prevVal = document.getElementById('preco-preview-val');
+  if(!novoVal){ prev.style.display='none'; return; }
+  prev.style.display='block';
+  if(atualVal && !isNaN(atualVal)){
+    const pct = ((novoVal-atualVal)/atualVal)*100;
+    const diff = novoVal - atualVal;
+    prevVal.textContent = `${pct>=0?'+':''}${pct.toFixed(1)}% (${diff>=0?'+':''}R$ ${fmtR(Math.abs(diff))})`;
+    prevVal.style.color = pct>0 ? 'var(--danger)' : pct<0 ? 'var(--accent2)' : 'var(--muted)';
+  } else {
+    prevVal.textContent = `R$ ${fmtR(novoVal)} (sem preço anterior)`;
+    prevVal.style.color='var(--muted)';
+  }
+}
+
+async function salvarPreco(){
+  const codigo = document.getElementById('preco-perfil-id').value;
+  const fornId = document.getElementById('preco-forn').value;
+  const novoVal = parseFloat(document.getElementById('preco-novo').value);
+  if(!fornId){ toast('Selecione o fornecedor','err'); return; }
+  if(!novoVal){ toast('Informe o novo preço','err'); return; }
+
+  const cor = document.getElementById('preco-cor').value;
+  const fornObj = fornecedores.find(f=>f.id==fornId);
+
+  // Pegar preço anterior
+  const hs = historico.filter(h=>h.codigo_perfil===codigo && (!cor||h.cor===cor) && h.fornecedor_id==fornId)
+    .sort((a,b)=>new Date(b.data_registro)-new Date(a.data_registro));
+  const precoAnt = hs[0]?.preco_novo || null;
+
+  const payload = {
+    codigo_perfil: codigo,
+    cor: cor || null,
+    fornecedor_id: fornId,
+    fornecedor_nome: fornObj?.nome || '',
+    preco_anterior: precoAnt,
+    preco_novo: novoVal,
+    obs: document.getElementById('preco-obs').value.trim(),
+    data_registro: new Date().toISOString(),
+  };
+
+  const { error } = await sb.from('ecg_historico_preco').insert([payload]);
+  if(error){ toast('Erro: '+error.message,'err'); return; }
+
+  toast('Preço registrado!');
+  closeModal('modal-preco');
+  await loadHistorico();
+  renderPerfis(); renderHistorico(); renderDashboard(); renderRanking();
+}
+
+// ══════════════════════════════════════════════
+//  HISTÓRICO
+// ══════════════════════════════════════════════
+function renderHistorico(){
+  const q = (document.getElementById('search-hist').value||'').toLowerCase();
+  const forn = document.getElementById('filter-hist-forn').value;
+  const cat = document.getElementById('filter-hist-cat').value;
+
+  // Populate selects
+  const fSel = document.getElementById('filter-hist-forn');
+  const cSel = document.getElementById('filter-hist-cat');
+  if(fSel.options.length<=1) fornecedores.forEach(f=>{ const o=document.createElement('option'); o.value=f.id; o.text=f.nome; fSel.appendChild(o); });
+  if(cSel.options.length<=1) categorias.forEach(c=>{ const o=document.createElement('option'); o.value=c.id; o.text=c.nome; cSel.appendChild(o); });
+
+  let list = historico.filter(h => {
+    const matchQ = !q || h.codigo_perfil.toLowerCase().includes(q);
+    const matchForn = !forn || h.fornecedor_id==forn;
+    const matchCat = !cat || (perfis.find(p=>p.codigo===h.codigo_perfil)?.categoria_id==cat);
+    return matchQ && matchForn && matchCat;
+  });
+
+  const tbody = document.getElementById('hist-body');
+  if(!list.length){
+    tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;color:var(--muted);padding:30px">Sem registros</td></tr>';
+    return;
+  }
+  tbody.innerHTML = list.map(h => {
+    const pct = h.preco_anterior ? ((h.preco_novo-h.preco_anterior)/h.preco_anterior)*100 : null;
+    const badge = pct==null
+      ? '<span class="badge badge-same">Novo</span>'
+      : pct>0
+        ? `<span class="badge badge-up">+${pct.toFixed(1)}%</span>`
+        : pct<0
+          ? `<span class="badge badge-down">${pct.toFixed(1)}%</span>`
+          : `<span class="badge badge-same">Sem alt.</span>`;
+    const perf = perfis.find(p=>p.codigo===h.codigo_perfil);
+    return `<tr>
+      <td style="color:var(--muted)">${formatDate(h.data_registro)}</td>
+      <td><span style="font-family:'JetBrains Mono',monospace;color:var(--accent)">${h.codigo_perfil}</span></td>
+      <td>${perf?.nome||'—'}</td>
+      <td>${h.cor||'—'}</td>
+      <td>${h.fornecedor_nome||'—'}</td>
+      <td style="font-family:'JetBrains Mono',monospace;color:var(--muted)">${h.preco_anterior?'R$ '+fmtR(h.preco_anterior):'—'}</td>
+      <td style="font-family:'JetBrains Mono',monospace;font-weight:600">R$ ${fmtR(h.preco_novo)}</td>
+      <td>${badge}</td>
+      <td style="color:var(--muted);font-size:12px">${h.obs||''}</td>
+    </tr>`;
+  }).join('');
+}
+
+// ══════════════════════════════════════════════
+//  RANKING
+// ══════════════════════════════════════════════
+function calcRanking(limit){
+  const forn = document.getElementById('rank-forn')?.value || '';
+  const cat = document.getElementById('rank-cat')?.value || '';
+  // Para cada código+cor+fornecedor, pegar preco mais antigo e mais novo
+  const map = {};
+  historico.forEach(h => {
+    const perf = perfis.find(p=>p.codigo===h.codigo_perfil);
+    if(cat && perf?.categoria_id!=cat) return;
+    if(forn && h.fornecedor_id!=forn) return;
+    const key = `${h.codigo_perfil}|${h.cor||''}|${h.fornecedor_id}`;
+    if(!map[key]) map[key] = { codigo:h.codigo_perfil, cor:h.cor, fornecedor:h.fornecedor_nome, precos:[] };
+    map[key].precos.push({ data:new Date(h.data_registro), preco:h.preco_novo });
+  });
+  const result = [];
+  Object.values(map).forEach(m => {
+    if(m.precos.length < 2) return;
+    m.precos.sort((a,b)=>a.data-b.data);
+    const primeiro = m.precos[0].preco;
+    const ultimo = m.precos[m.precos.length-1].preco;
+    const pct = ((ultimo-primeiro)/primeiro)*100;
+    if(pct > 0) result.push({ ...m, pct, primeiro, ultimo });
+  });
+  result.sort((a,b)=>b.pct-a.pct);
+  return result.slice(0, limit);
+}
+
+function renderRanking(){
+  const limit = parseInt(document.getElementById('rank-limit')?.value||10);
+  const fSel = document.getElementById('rank-forn');
+  const cSel = document.getElementById('rank-cat');
+  if(fSel && fSel.options.length<=1) fornecedores.forEach(f=>{ const o=document.createElement('option'); o.value=f.id; o.text=f.nome; fSel.appendChild(o); });
+  if(cSel && cSel.options.length<=1) categorias.forEach(c=>{ const o=document.createElement('option'); o.value=c.id; o.text=c.nome; cSel.appendChild(o); });
+
+  const ranked = calcRanking(limit);
+  const el = document.getElementById('rank-list');
+  if(!ranked.length){
+    el.innerHTML='<div class="empty"><div class="empty-icon">🏆</div><p>Sem dados suficientes (precisa de pelo menos 2 registros por perfil)</p></div>';
+    return;
+  }
+  el.innerHTML = ranked.map((r,i) => `
+    <div class="rank-row">
+      <div class="rank-pos">${String(i+1).padStart(2,'0')}</div>
+      <div style="flex:1;min-width:0">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <span style="font-family:'JetBrains Mono',monospace;font-size:13px;color:var(--accent)">${r.codigo}</span>
+          ${r.cor?`<span class="badge badge-same">${r.cor}</span>`:''}
+          <span style="font-size:11px;color:var(--muted)">${r.fornecedor||''}</span>
+        </div>
+        <div style="font-size:11px;color:var(--muted);margin-top:2px">
+          R$ ${fmtR(r.primeiro)} → R$ ${fmtR(r.ultimo)} (+R$ ${fmtR(r.ultimo-r.primeiro)})
+        </div>
+        <div class="rank-bar-wrap" style="margin-top:5px"><div class="rank-bar" style="width:${Math.min(r.pct,100)}%"></div></div>
+      </div>
+      <div class="rank-pct">+${r.pct.toFixed(1)}%</div>
+    </div>`).join('');
+}
+
+// ══════════════════════════════════════════════
+//  FORNECEDORES
+// ══════════════════════════════════════════════
+async function salvarFornecedor(){
+  const id = document.getElementById('edit-forn-id').value;
+  const nome = document.getElementById('f-nome').value.trim();
+  if(!nome){ toast('Nome obrigatório','err'); return; }
+  const payload = {
+    nome,
+    cnpj: document.getElementById('f-cnpj').value.trim(),
+    contato: document.getElementById('f-contato').value.trim(),
+    obs: document.getElementById('f-obs').value.trim(),
+  };
+  if(id){
+    await sb.from('ecg_fornecedores').update(payload).eq('id', id);
+  } else {
+    await sb.from('ecg_fornecedores').insert([payload]);
+  }
+  toast('Fornecedor salvo!');
+  closeModal('modal-forn');
+  await loadFornecedores();
+  renderFornecedores(); renderDashboard();
+  document.getElementById('edit-forn-id').value='';
+  document.getElementById('f-nome').value='';
+  document.getElementById('f-cnpj').value='';
+  document.getElementById('f-contato').value='';
+  document.getElementById('f-obs').value='';
+}
+
+function renderFornecedores(){
+  const el = document.getElementById('forn-list-cards');
+  if(!fornecedores.length){
+    el.innerHTML='<div class="empty"><div class="empty-icon">🏭</div><p>Nenhum fornecedor cadastrado</p></div>';
+    return;
+  }
+  el.innerHTML = fornecedores.map(f => {
+    const hs = historico.filter(h=>h.fornecedor_id==f.id);
+    const unicos = [...new Set(hs.map(h=>h.codigo_perfil))];
+    return `<div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start">
+        <div>
+          <div style="font-size:15px;font-weight:600">${f.nome}</div>
+          ${f.cnpj?`<div style="font-size:11px;color:var(--muted);margin-top:2px">CNPJ: ${f.cnpj}</div>`:''}
+          ${f.contato?`<div style="font-size:12px;color:var(--muted)">📞 ${f.contato}</div>`:''}
+        </div>
+        <div style="display:flex;gap:6px">
+          <button class="btn btn-secondary btn-sm" onclick="editarFornecedor(${f.id})">✏️</button>
+          <button class="btn btn-danger btn-sm" onclick="deletarFornecedor(${f.id})">🗑</button>
+        </div>
+      </div>
+      <hr class="divider">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <div style="padding:10px;background:var(--surface);border-radius:8px;text-align:center">
+          <div style="font-size:22px;font-weight:700;font-family:'JetBrains Mono',monospace;color:var(--accent)">${unicos.length}</div>
+          <div style="font-size:11px;color:var(--muted)">perfis fornecidos</div>
+        </div>
+        <div style="padding:10px;background:var(--surface);border-radius:8px;text-align:center">
+          <div style="font-size:22px;font-weight:700;font-family:'JetBrains Mono',monospace;color:var(--accent2)">${hs.length}</div>
+          <div style="font-size:11px;color:var(--muted)">atualizações de preço</div>
+        </div>
+      </div>
+      ${f.obs?`<div style="font-size:12px;color:var(--muted);margin-top:10px">${f.obs}</div>`:''}
+    </div>`;
+  }).join('');
+}
+
+function editarFornecedor(id){
+  const f = fornecedores.find(x=>x.id===id);
+  if(!f) return;
+  document.getElementById('modal-forn-title').textContent='Editar Fornecedor';
+  document.getElementById('edit-forn-id').value=f.id;
+  document.getElementById('f-nome').value=f.nome||'';
+  document.getElementById('f-cnpj').value=f.cnpj||'';
+  document.getElementById('f-contato').value=f.contato||'';
+  document.getElementById('f-obs').value=f.obs||'';
+  openModal('modal-forn');
+}
+
+async function deletarFornecedor(id){
+  if(!confirm('Remover fornecedor?')) return;
+  await sb.from('ecg_fornecedores').delete().eq('id', id);
+  toast('Removido');
+  await loadFornecedores();
+  renderFornecedores(); renderDashboard();
+}
+
+// ══════════════════════════════════════════════
+//  CONFERÊNCIA DE NOTA
+// ══════════════════════════════════════════════
+function loadConferenciaPerfis(){
+  document.getElementById('conf-itens-wrap').style.display='block';
+  document.getElementById('conf-itens').innerHTML='';
+  addConfItem();
+}
+
+function addConfItem(){
+  const forn = document.getElementById('conf-forn').value;
+  const wrap = document.getElementById('conf-itens');
+  const idx = wrap.children.length;
+
+  const opts = perfis.map(p=>`<option value="${p.codigo}">${p.codigo} — ${p.nome||''}</option>`).join('');
+  const coresOpts = (codigo) => {
+    const p = perfis.find(x=>x.codigo===codigo);
+    if(!p || !p.cores) return '<option value="">—</option>';
+    const cs = JSON.parse(p.cores);
+    return cs.map(c=>`<option value="${c.nome}">${c.nome}</option>`).join('');
+  };
+
+  const div = document.createElement('div');
+  div.className='nota-item';
+  div.innerHTML=`
+    <select class="form-select conf-perf-sel" onchange="updateConfCores(this)">
+      <option value="">— perfil —</option>
+      ${opts}
+    </select>
+    <select class="form-select conf-cor-sel"></select>
+    <input class="form-input conf-preco-nota" type="number" step="0.01" placeholder="R$/barra" oninput="calcConfDiff(this)">
+    <span class="nota-diff conf-diff">—</span>
+    <button class="btn btn-danger btn-sm btn-icon" onclick="this.parentElement.remove()">✕</button>`;
+  wrap.appendChild(div);
+}
+
+function updateConfCores(sel){
+  const row = sel.closest('.nota-item');
+  const corSel = row.querySelector('.conf-cor-sel');
+  const codigo = sel.value;
+  const p = perfis.find(x=>x.codigo===codigo);
+  corSel.innerHTML = '<option value="">—</option>';
+  if(p && p.cores){
+    JSON.parse(p.cores).forEach(c=>{ const o=document.createElement('option'); o.value=c.nome; o.text=c.nome; corSel.appendChild(o); });
+  }
+  corSel.onchange = () => calcConfDiff(row.querySelector('.conf-preco-nota'));
+}
+
+function calcConfDiff(input){
+  const row = input.closest('.nota-item');
+  const codigo = row.querySelector('.conf-perf-sel').value;
+  const cor = row.querySelector('.conf-cor-sel').value;
+  const fornId = document.getElementById('conf-forn').value;
+  const novoVal = parseFloat(input.value);
+  const diffEl = row.querySelector('.conf-diff');
+  if(!codigo || !novoVal){ diffEl.textContent='—'; diffEl.className='nota-diff'; return; }
+
+  // Último preço cadastrado para este perfil+cor+forn
+  const hs = historico
+    .filter(h=>h.codigo_perfil===codigo && (!cor||h.cor===cor) && (!fornId||h.fornecedor_id==fornId))
+    .sort((a,b)=>new Date(b.data_registro)-new Date(a.data_registro));
+  const ref = hs[0]?.preco_novo;
+  if(!ref){ diffEl.textContent='Sem ref.'; diffEl.className='nota-diff'; return; }
+  const diff = novoVal - ref;
+  const pct = (diff/ref)*100;
+  if(Math.abs(diff)<0.005){ diffEl.textContent='✅ OK'; diffEl.className='nota-diff ok'; return; }
+  diffEl.textContent = `${diff>0?'⚠️ +':'🔽 '}R$ ${fmtR(Math.abs(diff))} (${pct>=0?'+':''}${pct.toFixed(1)}%)`;
+  diffEl.className = 'nota-diff ' + (diff>0?'over':'ok');
+}
+
+async function salvarConferencia(){
+  const fornId = document.getElementById('conf-forn').value;
+  if(!fornId){ toast('Selecione o fornecedor','err'); return; }
+  const nota = document.getElementById('conf-nota-num').value.trim();
+
+  const rows = document.querySelectorAll('.nota-item');
+  const toSave = [];
+  rows.forEach(r => {
+    const codigo = r.querySelector('.conf-perf-sel').value;
+    const preco = parseFloat(r.querySelector('.conf-preco-nota').value);
+    const cor = r.querySelector('.conf-cor-sel').value;
+    if(!codigo || !preco) return;
+    const fornObj = fornecedores.find(f=>f.id==fornId);
+    const hs = historico.filter(h=>h.codigo_perfil===codigo && (!cor||h.cor===cor) && h.fornecedor_id==fornId)
+      .sort((a,b)=>new Date(b.data_registro)-new Date(a.data_registro));
+    const precoAnt = hs[0]?.preco_novo || null;
+    toSave.push({
+      codigo_perfil: codigo,
+      cor: cor||null,
+      fornecedor_id: fornId,
+      fornecedor_nome: fornObj?.nome||'',
+      preco_anterior: precoAnt,
+      preco_novo: preco,
+      obs: `Conferência NF ${nota||'s/n'}`,
+      data_registro: new Date().toISOString(),
+    });
+  });
+
+  if(!toSave.length){ toast('Sem itens para salvar','err'); return; }
+  const { error } = await sb.from('ecg_historico_preco').insert(toSave);
+  if(error){ toast('Erro: '+error.message,'err'); return; }
+  toast(`${toSave.length} item(ns) salvos!`);
+  await loadHistorico();
+  renderHistorico(); renderDashboard(); renderRanking(); renderPerfis();
+  document.getElementById('conf-itens').innerHTML='';
+  document.getElementById('conf-nota-num').value='';
+}
+
+// ══════════════════════════════════════════════
+//  CATEGORIAS
+// ══════════════════════════════════════════════
+const CAT_COLORS = ['#3d8ef0','#22d3a5','#f0a832','#f05252','#a78bfa','#fb923c','#34d399','#60a5fa','#f472b6','#94a3b8'];
+
+function renderCatSwatches(selected='#3d8ef0'){
+  const wrap = document.getElementById('cat-color-swatches');
+  wrap.innerHTML = CAT_COLORS.map(c =>
+    `<div class="swatch ${c===selected?'selected':''}" style="background:${c}" onclick="selectCatColor('${c}',this)" title="${c}"></div>`
+  ).join('');
+  document.getElementById('c-cor').value = selected;
+}
+
+function selectCatColor(hex, el){
+  document.querySelectorAll('#cat-color-swatches .swatch').forEach(s=>s.classList.remove('selected'));
+  el.classList.add('selected');
+  document.getElementById('c-cor').value = hex;
+}
+
+async function salvarCategoria(){
+  const id = document.getElementById('edit-cat-id').value;
+  const nome = document.getElementById('c-nome').value.trim();
+  if(!nome){ toast('Nome obrigatório','err'); return; }
+  const payload = {
+    nome,
+    prefixo: document.getElementById('c-prefixo').value.trim(),
+    cor: document.getElementById('c-cor').value,
+  };
+  if(id){
+    await sb.from('ecg_categorias').update(payload).eq('id', id);
+  } else {
+    await sb.from('ecg_categorias').insert([payload]);
+  }
+  toast('Categoria salva!');
+  closeModal('modal-cat');
+  await loadCategorias();
+  renderCategorias(); renderDashboard();
+  populateCatSelect();
+  document.getElementById('edit-cat-id').value='';
+  document.getElementById('c-nome').value='';
+  document.getElementById('c-prefixo').value='';
+  renderCatSwatches();
+}
+
+function renderCategorias(){
+  const el = document.getElementById('cat-list');
+  if(!categorias.length){
+    el.innerHTML='<div class="empty"><div class="empty-icon">🏷️</div><p>Nenhuma categoria</p></div>';
+    return;
+  }
+  el.innerHTML = categorias.map(c => {
+    const ps = perfis.filter(p=>p.categoria_id===c.id);
+    return `<div class="card" style="border-left:4px solid ${c.cor||'var(--accent)'}">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div>
+          <div style="font-size:14px;font-weight:600">${c.nome}</div>
+          ${c.prefixo?`<div style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--muted)">Prefixo: ${c.prefixo}</div>`:''}
+        </div>
+        <div style="display:flex;gap:6px">
+          <button class="btn btn-secondary btn-sm" onclick="editarCategoria(${c.id})">✏️</button>
+          <button class="btn btn-danger btn-sm" onclick="deletarCategoria(${c.id})">🗑</button>
+        </div>
+      </div>
+      <div style="margin-top:10px;font-size:11px;color:var(--muted)">${ps.length} perfis nesta categoria</div>
+    </div>`;
+  }).join('');
+}
+
+function editarCategoria(id){
+  const c = categorias.find(x=>x.id===id);
+  if(!c) return;
+  document.getElementById('modal-cat-title').textContent='Editar Categoria';
+  document.getElementById('edit-cat-id').value=c.id;
+  document.getElementById('c-nome').value=c.nome||'';
+  document.getElementById('c-prefixo').value=c.prefixo||'';
+  renderCatSwatches(c.cor||'#3d8ef0');
+  openModal('modal-cat');
+}
+
+async function deletarCategoria(id){
+  if(!confirm('Remover categoria?')) return;
+  await sb.from('ecg_categorias').delete().eq('id', id);
+  toast('Removida');
+  await loadCategorias();
+  renderCategorias(); renderDashboard();
+}
+
+// ══════════════════════════════════════════════
+//  DETALHE PERFIL
+// ══════════════════════════════════════════════
+function abrirDetalhe(codigo){
+  const p = perfis.find(x=>x.codigo===codigo);
+  if(!p) return;
+  const cat = categorias.find(c=>c.id===p.categoria_id);
+  const cores = p.cores ? JSON.parse(p.cores) : [];
+  const hist = historico.filter(h=>h.codigo_perfil===codigo);
+
+  // Comparativo por fornecedor
+  const fornCompar = {};
+  hist.forEach(h => {
+    if(!fornCompar[h.fornecedor_id]) fornCompar[h.fornecedor_id] = { nome:h.fornecedor_nome, registros:[] };
+    fornCompar[h.fornecedor_id].registros.push(h);
+  });
+
+  const compHtml = Object.values(fornCompar).map(f => {
+    f.registros.sort((a,b)=>new Date(b.data_registro)-new Date(a.data_registro));
+    const ult = f.registros[0];
+    const prim = f.registros[f.registros.length-1];
+    const variacao = prim !== ult && prim.preco_novo
+      ? ((ult.preco_novo-prim.preco_novo)/prim.preco_novo*100)
+      : null;
+    return `<div style="padding:12px;background:var(--surface);border-radius:8px;border:1px solid var(--border)">
+      <div style="font-weight:600;font-size:13px">${f.nome}</div>
+      <div style="display:flex;gap:16px;margin-top:8px">
+        <div><div style="font-size:11px;color:var(--muted)">Último preço</div>
+          <div style="font-family:'JetBrains Mono',monospace;font-size:16px;font-weight:700">R$ ${fmtR(ult.preco_novo)}</div>
+          ${ult.cor?`<div style="font-size:11px;color:var(--muted)">${ult.cor}</div>`:''}
+        </div>
+        ${variacao!==null?`<div><div style="font-size:11px;color:var(--muted)">Variação acum.</div>
+          <div style="font-family:'JetBrains Mono',monospace;font-size:15px;font-weight:700;color:${variacao>0?'var(--danger)':'var(--accent2)'}">${variacao>=0?'+':''}${variacao.toFixed(1)}%</div>
+        </div>`:''}
+        <div><div style="font-size:11px;color:var(--muted)">Registros</div>
+          <div style="font-family:'JetBrains Mono',monospace;font-size:15px;font-weight:700">${f.registros.length}</div>
+        </div>
+      </div>
+    </div>`;
+  }).join('');
+
+  const histHtml = hist.slice(0,12).map(h => {
+    const pct = h.preco_anterior ? ((h.preco_novo-h.preco_anterior)/h.preco_anterior*100) : null;
+    return `<div class="hist-line">
+      <div class="hist-dot ${pct>0?'up':pct<0?'down':''}"></div>
+      <div class="hist-info">
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <span style="font-family:'JetBrains Mono',monospace;font-size:13px;font-weight:600">R$ ${fmtR(h.preco_novo)}</span>
+          ${pct!=null?`<span class="badge ${pct>0?'badge-up':pct<0?'badge-down':'badge-same'}">${pct>=0?'+':''}${pct.toFixed(1)}%</span>`:'<span class="badge badge-same">Primeiro</span>'}
+          ${h.cor?`<span class="badge badge-same">${h.cor}</span>`:''}
+        </div>
+        <div style="font-size:11px;color:var(--muted);margin-top:2px">${formatDate(h.data_registro)} · ${h.fornecedor_nome||'—'} ${h.obs?'· '+h.obs:''}</div>
+      </div>
+    </div>`;
+  }).join('');
+
+  document.getElementById('detalhe-titulo').textContent = `${p.codigo} — ${p.nome||''}`;
+  document.getElementById('detalhe-corpo').innerHTML = `
+    ${p.imagem?`<img src="${p.imagem}" style="width:100%;height:160px;object-fit:cover;border-radius:10px;margin-bottom:16px">`:''}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
+      ${cat?`<span class="badge badge-cat" style="background:${cat.cor}20;color:${cat.cor};border-color:${cat.cor}40">${cat.nome}</span>`:''}
+      ${p.bitola?`<span class="badge badge-same">⚙️ ${p.bitola}</span>`:''}
+    </div>
+    ${p.descricao?`<p style="font-size:13px;color:var(--muted);margin-bottom:16px">${p.descricao}</p>`:''}
+    ${cores.length?`<div style="margin-bottom:16px"><div class="card-title">Cores cadastradas</div><div style="display:flex;gap:8px;flex-wrap:wrap">${cores.map(c=>`<div class="badge-color"><div class="color-dot" style="background:${c.hex}"></div>${c.nome}</div>`).join('')}</div></div>`:''}
+    ${compHtml?`<div style="margin-bottom:16px"><div class="card-title">📊 Comparativo por Fornecedor</div><div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px">${compHtml}</div></div>`:''}
+    ${histHtml?`<div><div class="card-title">📅 Histórico de Preços</div>${histHtml}</div>`:'<div class="empty"><div class="empty-icon">📭</div><p>Sem histórico de preços</p></div>'}
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px">
+      <button class="btn btn-success" onclick="closeModal('modal-detalhe');abrirModalPreco('${p.codigo}')">💰 Atualizar Preço</button>
+      <button class="btn btn-secondary" onclick="closeModal('modal-detalhe');editarPerfil('${p.codigo}')">✏️ Editar</button>
+    </div>`;
+  openModal('modal-detalhe');
+}
+
+// ══════════════════════════════════════════════
+//  HELPERS
+// ══════════════════════════════════════════════
+function fmtR(v){ return Number(v||0).toFixed(2).replace('.',','); }
+function formatDate(d){ if(!d) return '—'; return new Date(d).toLocaleDateString('pt-BR',{day:'2-digit',month:'2-digit',year:'2-digit',hour:'2-digit',minute:'2-digit'}); }
+
+function populateCatSelect(){
+  const sel = document.getElementById('p-categoria');
+  sel.innerHTML = '<option value="">— sem categoria —</option>';
+  categorias.forEach(c=>{ const o=document.createElement('option'); o.value=c.id; o.text=c.nome; sel.appendChild(o); });
+}
+
+// Init modal-cat swatches
+document.getElementById('modal-cat').addEventListener('transitionend', ()=>{});
+window.addEventListener('DOMContentLoaded', ()=>{ renderCatSwatches(); });
+document.getElementById('modal-perfil').addEventListener('click', e=>{
+  if(e.target===e.currentTarget) closeModal('modal-perfil');
+});
+document.getElementById('modal-preco').addEventListener('click', e=>{
+  if(e.target===e.currentTarget) closeModal('modal-preco');
+});
+document.getElementById('modal-forn').addEventListener('click', e=>{
+  if(e.target===e.currentTarget) closeModal('modal-forn');
+});
+document.getElementById('modal-cat').addEventListener('click', e=>{
+  if(e.target===e.currentTarget) closeModal('modal-cat');
+});
+document.getElementById('modal-detalhe').addEventListener('click', e=>{
+  if(e.target===e.currentTarget) closeModal('modal-detalhe');
+});
+
+// Populate cat select on perfil modal open
+document.getElementById('modal-perfil').addEventListener('click', ()=>{});
+document.querySelector('[onclick="openModal(\'modal-perfil\')"]').addEventListener('click', ()=>{
+  limparFormPerfil();
+  populateCatSelect();
+  if(!document.getElementById('cores-editor').children.length) addCorRow();
+  renderCatSwatches();
+});
+// Confereência forn select populate
+window.addEventListener('load', ()=>{
+  const confForn = document.getElementById('conf-forn');
+  fornecedores.forEach(f=>{ const o=document.createElement('option'); o.value=f.id; o.text=f.nome; confForn.appendChild(o); });
+  renderCatSwatches();
+});
+</script>
+</body>
+</html>
