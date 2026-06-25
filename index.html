@@ -1098,13 +1098,20 @@ async function salvarPerfil(){
   };
 
   if(id){
-    // UPDATE: nunca inclui o campo 'codigo' (chave primária com FK) para evitar violação de constraint
-    const { error } = await sb.from('ecg_perfis').update(payloadBase).eq('codigo', id);
-    if(error){ toast('Erro ao salvar: '+error.message,'err'); return; }
+    if(codigo !== id){
+      const { error: errHist } = await sb.from("ecg_historico_preco").update({ codigo_perfil: codigo }).eq("codigo_perfil", id);
+      if(errHist){ toast("Erro ao renomear histórico: "+errHist.message,"err"); return; }
+      const { error: errIns } = await sb.from("ecg_perfis").insert([{ codigo, ...payloadBase }]);
+      if(errIns){ toast("Erro ao renomear perfil: "+errIns.message,"err"); return; }
+      const { error: errDel } = await sb.from("ecg_perfis").delete().eq("codigo", id);
+      if(errDel){ toast("Erro ao remover código antigo: "+errDel.message,"err"); return; }
+    } else {
+      const { error } = await sb.from("ecg_perfis").update(payloadBase).eq("codigo", id);
+      if(error){ toast("Erro ao salvar: "+error.message,"err"); return; }
+    }
   } else {
-    // INSERT: inclui o codigo apenas na criação
-    const { error } = await sb.from('ecg_perfis').insert([{ codigo, ...payloadBase }]);
-    if(error){ toast('Erro ao salvar: '+error.message,'err'); return; }
+    const { error } = await sb.from("ecg_perfis").insert([{ codigo, ...payloadBase }]);
+    if(error){ toast("Erro ao salvar: "+error.message,"err"); return; }
   }
 
   toast('Perfil salvo!');
