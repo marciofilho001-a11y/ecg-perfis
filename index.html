@@ -3,8 +3,225 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>ECG Glass — Monitor de Perfis</title>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<title>ECG Glass — Perfis & Tipologias</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2">
+// ══════════════════════════════════════════════
+//  ESTADO TIPOLOGIAS
+// ══════════════════════════════════════════════
+let tipologias=[],grupos=[],tipPerfis=[],tipAtual=null,tipResultados={},tpImgBase64=null;
+const CORES_GRUPO=['#4f8ef7','#20c997','#a78bfa','#fb923c','#f472b6','#34d399','#f0a832','#f05252','#60a5fa','#94a3b8'];
+
+// Loaders tipologias
+async function loadTipologias(){const{data}=await sb.from('tip_tipologias').select('*').order('criado_em');tipologias=data||[];}
+async function loadGrupos(){const{data}=await sb.from('tip_grupos').select('*').order('ordem');grupos=data||[];}
+async function loadTipPerfis(){const{data}=await sb.from('tip_perfis').select('*').order('ordem');tipPerfis=data||[];}
+
+// Estender init para carregar tipologias
+const _origInit=window._initDone;
+(async function loadTipData(){await Promise.all([loadTipologias(),loadGrupos(),loadTipPerfis()]);renderTipSidebar();})();
+
+// ── LIGHTBOX ──
+function openLightbox(src){document.getElementById('lightbox-img').src=src;document.getElementById('lightbox').classList.add('open');}
+function closeLightbox(){document.getElementById('lightbox').classList.remove('open');}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeLightbox();['modal-tip','modal-grupo','modal-tip-perfil'].forEach(id=>closeModal(id));}});
+['modal-tip','modal-grupo','modal-tip-perfil'].forEach(id=>{document.getElementById(id)?.addEventListener('click',e=>{if(e.target===e.currentTarget)closeModal(id);});});
+
+// ── SIDEBAR ──
+function renderTipSidebar(){
+  const el=document.getElementById('tip-sidebar');
+  const tabs=tipologias.map(t=>{const gs=grupos.filter(g=>g.tipologia_id===t.id);const cnt=tipPerfis.filter(p=>gs.some(g=>g.id===p.grupo_id)).length;return`<div class="tip-tab ${tipAtual?.id===t.id?'active':''}" id="stab-${t.id}" onclick="selecionarTipologia('${t.id}')"><span class="tip-tab-icon">${t.icon||'🪟'}</span><span class="tip-tab-name">${t.nome}</span><span class="tip-tab-count">${cnt}</span></div>`;}).join('');
+  el.innerHTML=`<div class="tip-sidebar-label">Tipologias</div>${tabs}<div class="tip-new-btn" onclick="abrirModalTip()">＋ Nova Tipologia</div>`;
+}
+
+function selecionarTipologia(id){
+  tipAtual=tipologias.find(t=>t.id===id)||null;tipResultados={};
+  document.querySelectorAll('.tip-tab').forEach(t=>t.classList.remove('active'));
+  document.getElementById('stab-'+id)?.classList.add('active');
+  renderTipMain();
+}
+
+// ── RENDER MAIN TIPOLOGIAS ──
+function renderTipMain(){
+  const tip=tipAtual;const el=document.getElementById('tip-main');
+  if(!tip){el.innerHTML='<div class="empty"><div class="empty-icon">🪟</div><p>Selecione uma tipologia</p></div>';return;}
+  const meuGrupos=grupos.filter(g=>g.tipologia_id===tip.id).sort((a,b)=>a.ordem-b.ordem);
+  const meusPerfis=tipPerfis.filter(p=>meuGrupos.some(g=>g.id===p.grupo_id));
+  const totalBarras=Object.keys(tipResultados).filter(k=>k!=='_M1'&&k!=='_M2').length>0
+    ?meusPerfis.reduce((acc,p)=>{const mm=tipResultados[p.id];if(!mm||mm<=0)return acc;return acc+Math.ceil((p.qtd*mm)/6000);},0):null;
+  let idxGlobal=0;
+  el.innerHTML=`
+    <div class="medidas-panel">
+      <div>
+        <div style="font-size:18px;font-weight:700">${tip.icon||'🪟'} ${tip.nome}</div>
+        <div style="font-size:11px;color:var(--muted);margin-top:2px">${tip.descricao||'Informe M1 e M2 para calcular'}</div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:10px;align-items:flex-end">
+        <div style="display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap">
+          <div class="medida-field"><div class="medida-label">M1 — Largura</div><input class="medida-input" id="inp-M1" type="number" min="0" placeholder="1200" value="${tipResultados._M1||''}" onkeydown="if(event.key==='Enter')tipCalcular()"></div>
+          <span style="font-size:11px;color:var(--muted);margin-bottom:10px">mm</span>
+          <div class="medida-field"><div class="medida-label">M2 — Altura</div><input class="medida-input" id="inp-M2" type="number" min="0" placeholder="1500" value="${tipResultados._M2||''}" onkeydown="if(event.key==='Enter')tipCalcular()"></div>
+          <span style="font-size:11px;color:var(--muted);margin-bottom:10px">mm</span>
+          <button class="calc-btn" onclick="tipCalcular()">⚡ Calcular</button>
+        </div>
+        <div class="tip-actions-bar">
+          <button class="btn btn-secondary btn-sm" onclick="abrirModalGrupo(null,'${tip.id}')">＋ Grupo</button>
+          <button class="btn btn-secondary btn-sm" onclick="abrirModalTip('${tip.id}')">✏️ Editar</button>
+          <button class="btn btn-danger btn-sm" onclick="deletarTipologia('${tip.id}')">🗑</button>
+        </div>
+      </div>
+    </div>
+    <div class="resumo-bar">
+      <div class="resumo-card"><div class="resumo-label">Grupos</div><div class="resumo-value">${meuGrupos.length}</div><div class="resumo-sub">subclasses</div></div>
+      <div class="resumo-card"><div class="resumo-label">Perfis</div><div class="resumo-value">${meusPerfis.length}</div><div class="resumo-sub">linhas</div></div>
+      <div class="resumo-card"><div class="resumo-label">Peças totais</div><div class="resumo-value">${meusPerfis.reduce((a,p)=>a+(p.qtd||1),0)}</div><div class="resumo-sub">unidades</div></div>
+      <div class="resumo-card"><div class="resumo-label">Barras</div><div class="resumo-value" style="color:var(--accent2)">${totalBarras!==null?totalBarras:'—'}</div><div class="resumo-sub">${totalBarras!==null?'de 6m':'calcule'}</div></div>
+    </div>
+    <div class="tip-legenda">${meuGrupos.map(g=>`<div class="leg-item"><div class="leg-dot" style="background:${g.cor||'#4f8ef7'}"></div>${g.nome}</div>`).join('')}</div>
+    <div class="tip-table-hdr">
+      <div class="th-tip center">#</div><div class="th-tip center">Foto</div>
+      <div class="th-tip" style="padding-left:10px">Código / Função</div>
+      <div class="th-tip center">Qtd</div><div class="th-tip" style="padding-left:10px">Fórmula</div>
+      <div class="th-tip right" style="padding-right:12px">Comprimento</div>
+      <div class="th-tip right" style="padding-right:12px">Barras</div>
+      <div class="th-tip center">Ações</div>
+    </div>
+    ${meuGrupos.length===0?'<div class="empty"><div class="empty-icon">📦</div><p>Nenhum grupo. Clique em "＋ Grupo".</p></div>':
+      meuGrupos.map(g=>{
+        const gperfis=tipPerfis.filter(p=>p.grupo_id===g.id).sort((a,b)=>(a.ordem||0)-(b.ordem||0));
+        return`<div class="tip-grupo" id="tgrupo-${g.id}">
+          <div class="tip-grupo-hdr" onclick="toggleTipGrupo('${g.id}')">
+            <div class="grupo-dot" style="background:${g.cor||'#4f8ef7'}"></div>
+            <span class="grupo-title-txt" style="color:${g.cor||'#4f8ef7'}">${g.nome}</span>
+            <span class="grupo-cnt">${gperfis.length} perfil(s)</span>
+            <button class="grupo-edit-btn" onclick="event.stopPropagation();abrirModalGrupo('${g.id}','${tip.id}')">✏️ editar</button>
+            <button class="grupo-del-btn" onclick="event.stopPropagation();deletarGrupo('${g.id}')">🗑</button>
+            <span class="grupo-chev">▼</span>
+          </div>
+          <div class="grupo-body-tip">
+            ${gperfis.map(p=>{
+              idxGlobal++;
+              const mm=tipResultados[p.id];const temMm=mm!==undefined&&mm!==null&&!isNaN(mm)&&mm>0;
+              const barras=temMm?Math.ceil((p.qtd*mm)/6000):null;
+              const pm=perfis.find(x=>x.codigo===p.codigo);
+              const ult=historico.filter(h=>h.codigo_perfil===p.codigo).sort((a,b)=>new Date(b.data_registro)-new Date(a.data_registro))[0];
+              const precoB=ult?`<span style="display:inline-flex;align-items:center;padding:2px 7px;border-radius:5px;font-family:'JetBrains Mono',monospace;font-size:10px;background:rgba(34,211,165,.1);color:var(--accent2);border:1px solid rgba(34,211,165,.2);margin-left:6px">R$ ${fmtR(ult.preco_novo)}/barra</span>`:'';
+              const imgSrc=p.imagem||pm?.imagem||'';
+              return`<div class="tip-perf-row">
+                <div class="pr-idx">${idxGlobal}</div>
+                <div class="pr-thumb" onclick="${imgSrc?`openLightbox('${imgSrc}')`:''}" style="${imgSrc?'cursor:zoom-in':''}">
+                  ${imgSrc?`<img src="${imgSrc}" alt="${p.codigo}">`:`<span class="pr-thumb-ph">📐</span>`}
+                </div>
+                <div class="pr-info-tip">
+                  <div class="pr-codigo-tip">${p.codigo}${precoB}</div>
+                  <div class="pr-funcao-tip">${p.funcao||''}</div>
+                </div>
+                <div class="pr-qtd-tip">${p.qtd||1}×</div>
+                <div class="pr-formula-tip">${p.formula||'—'}</div>
+                <div class="pr-result-tip ${temMm?'':'empty'}"><div class="pr-result-val">${temMm?mm.toFixed(0):'—'}</div><div class="pr-result-unit">${temMm?'mm':''}</div></div>
+                <div class="pr-barras-tip ${barras?'':'empty'}"><div class="pr-barras-val">${barras!==null?barras:'—'}</div><div class="pr-barras-sub">${barras!==null?'barra'+(barras>1?'s':''):''}</div></div>
+                <div class="pr-acoes-tip">
+                  <button class="pr-act-btn" onclick="abrirModalTipPerfil('${g.id}','${p.id}')">✏️</button>
+                  <button class="pr-act-btn del" onclick="deletarTipPerfil('${p.id}')">🗑</button>
+                </div>
+              </div>`;
+            }).join('')}
+            <div class="grupo-add-row"><button class="btn btn-secondary btn-sm" onclick="abrirModalTipPerfil('${g.id}',null)">＋ Perfil</button></div>
+          </div>
+        </div>`;
+      }).join('')}`;
+}
+
+function tipCalcular(){
+  if(!tipAtual)return;
+  const M1=parseFloat(document.getElementById('inp-M1')?.value);
+  const M2=parseFloat(document.getElementById('inp-M2')?.value);
+  if(!M1||!M2||M1<=0||M2<=0){toast('Informe M1 e M2 válidos','err');return;}
+  const gs=grupos.filter(g=>g.tipologia_id===tipAtual.id);
+  const ps=tipPerfis.filter(p=>gs.some(g=>g.id===p.grupo_id));
+  tipResultados={_M1:M1,_M2:M2};
+  ps.forEach(p=>{try{let e=(p.formula||'0').replace(/M1/g,M1).replace(/M2/g,M2);tipResultados[p.id]=Math.round(Function('"use strict";return ('+e+')')());}catch(ex){tipResultados[p.id]=null;}});
+  renderTipMain();toast('✅ M1='+M1+'mm · M2='+M2+'mm');
+}
+function toggleTipGrupo(id){document.getElementById('tgrupo-'+id)?.classList.toggle('collapsed');}
+
+// ── CRUD TIPOLOGIA ──
+function abrirModalTip(id){const t=id?tipologias.find(x=>x.id===id):null;document.getElementById('modal-tip-title').textContent=t?'Editar Tipologia':'Nova Tipologia';document.getElementById('tip-edit-id').value=t?.id||'';document.getElementById('tip-nome').value=t?.nome||'';document.getElementById('tip-icon').value=t?.icon||'🪟';document.getElementById('tip-desc').value=t?.descricao||'';openModal('modal-tip');}
+async function salvarTipologia(){const id=document.getElementById('tip-edit-id').value;const nome=document.getElementById('tip-nome').value.trim();if(!nome){toast('Nome obrigatório','err');return;}const payload={nome,icon:document.getElementById('tip-icon').value||'🪟',descricao:document.getElementById('tip-desc').value.trim()};if(id){await sb.from('tip_tipologias').update(payload).eq('id',id);}else{const{data}=await sb.from('tip_tipologias').insert([payload]).select();if(data?.[0])tipAtual=data[0];}toast('Tipologia salva!');closeModal('modal-tip');await loadTipologias();if(!tipAtual&&tipologias.length)tipAtual=tipologias[0];renderTipSidebar();renderTipMain();}
+async function deletarTipologia(id){if(!confirm('Remover tipologia e todos os grupos/perfis?'))return;const gs=grupos.filter(g=>g.tipologia_id===id).map(g=>g.id);if(gs.length)await sb.from('tip_perfis').delete().in('grupo_id',gs);await sb.from('tip_grupos').delete().eq('tipologia_id',id);await sb.from('tip_tipologias').delete().eq('id',id);toast('Removida');await loadTipologias();await loadGrupos();await loadTipPerfis();tipAtual=tipologias[0]||null;renderTipSidebar();renderTipMain();}
+
+// ── CRUD GRUPO ──
+function renderGrupoSwatches(sel){const wrap=document.getElementById('grupo-swatches');wrap.innerHTML=CORES_GRUPO.map(c=>`<div class="swatch ${c===sel?'selected':''}" style="background:${c}" onclick="selGrupoCor('${c}',this)"></div>`).join('');document.getElementById('grupo-cor').value=sel;}
+function selGrupoCor(hex,el){document.querySelectorAll('#grupo-swatches .swatch').forEach(s=>s.classList.remove('selected'));el.classList.add('selected');document.getElementById('grupo-cor').value=hex;}
+function abrirModalGrupo(id,tipId){const g=id?grupos.find(x=>x.id===id):null;document.getElementById('modal-grupo-title').textContent=g?'Editar Grupo':'Novo Grupo';document.getElementById('grupo-edit-id').value=g?.id||'';document.getElementById('grupo-tip-id').value=tipId||tipAtual?.id||'';document.getElementById('grupo-nome').value=g?.nome||'';document.getElementById('grupo-ordem').value=g?.ordem||1;renderGrupoSwatches(g?.cor||'#4f8ef7');openModal('modal-grupo');}
+async function salvarGrupo(){const id=document.getElementById('grupo-edit-id').value;const tipId=document.getElementById('grupo-tip-id').value;const nome=document.getElementById('grupo-nome').value.trim();if(!nome){toast('Nome obrigatório','err');return;}const payload={nome,cor:document.getElementById('grupo-cor').value,ordem:parseInt(document.getElementById('grupo-ordem').value)||1,tipologia_id:tipId};if(id){await sb.from('tip_grupos').update(payload).eq('id',id);}else{await sb.from('tip_grupos').insert([payload]);}toast('Grupo salvo!');closeModal('modal-grupo');await loadGrupos();renderTipMain();renderTipSidebar();}
+async function deletarGrupo(id){if(!confirm('Remover grupo e todos os seus perfis?'))return;await sb.from('tip_perfis').delete().eq('grupo_id',id);await sb.from('tip_grupos').delete().eq('id',id);toast('Grupo removido');await loadGrupos();await loadTipPerfis();renderTipMain();renderTipSidebar();}
+
+// ── CRUD PERFIL TIPOLOGIA ──
+function abrirModalTipPerfil(grupoId,id){const p=id?tipPerfis.find(x=>x.id===id):null;document.getElementById('modal-tip-perfil-title').textContent=p?'Editar Perfil':'Novo Perfil';document.getElementById('tip-perfil-edit-id').value=p?.id||'';document.getElementById('tip-perfil-grupo-id').value=grupoId||p?.grupo_id||'';document.getElementById('tp-codigo').value=p?.codigo||'';document.getElementById('tp-funcao').value=p?.funcao||'';document.getElementById('tp-qtd').value=p?.qtd||1;document.getElementById('tp-formula').value=p?.formula||'';tpImgBase64=null;if(p?.imagem){document.getElementById('tp-img-preview').src=p.imagem;document.getElementById('tp-img-preview').style.display='block';document.getElementById('tp-img-label').style.display='none';}else{document.getElementById('tp-img-preview').style.display='none';document.getElementById('tp-img-label').style.display='block';}openModal('modal-tip-perfil');}
+function handleTpImg(e){const file=e.target.files[0];if(!file)return;const reader=new FileReader();reader.onload=ev=>{tpImgBase64=ev.target.result;document.getElementById('tp-img-preview').src=tpImgBase64;document.getElementById('tp-img-preview').style.display='block';document.getElementById('tp-img-label').style.display='none';};reader.readAsDataURL(file);}
+async function salvarTipPerfil(){const id=document.getElementById('tip-perfil-edit-id').value;const grupoId=document.getElementById('tip-perfil-grupo-id').value;const codigo=document.getElementById('tp-codigo').value.trim().toUpperCase();if(!codigo){toast('Código obrigatório','err');return;}const ex=id?tipPerfis.find(p=>p.id===id):null;const payload={grupo_id:grupoId,codigo,funcao:document.getElementById('tp-funcao').value.trim(),qtd:parseInt(document.getElementById('tp-qtd').value)||1,formula:document.getElementById('tp-formula').value.trim(),imagem:tpImgBase64||ex?.imagem||null,ordem:ex?.ordem||(tipPerfis.filter(p=>p.grupo_id===grupoId).length+1)};if(id){await sb.from('tip_perfis').update(payload).eq('id',id);}else{await sb.from('tip_perfis').insert([payload]);}toast('Perfil salvo!');closeModal('modal-tip-perfil');await loadTipPerfis();renderTipMain();}
+async function deletarTipPerfil(id){if(!confirm('Remover este perfil?'))return;await sb.from('tip_perfis').delete().eq('id',id);toast('Removido');await loadTipPerfis();renderTipMain();}
+
+// ── ESTILOS PERSONALIZÁVEIS — limparForm e editar ──
+const _origLimpar=limparFormPerfil;
+limparFormPerfil=function(){
+  _origLimpar();
+  const els=['p-codigo-size','p-codigo-cor','p-nome-size','p-nome-cor','p-nome-bold'];
+  const defs=['13px','#3d8ef0','14px','#e8eaf0','600'];
+  els.forEach((id,i)=>{const el=document.getElementById(id);if(el)el.value=defs[i];});
+};
+const _origEditar=editarPerfil;
+editarPerfil=function(codigo){
+  _origEditar(codigo);
+  const p=perfis.find(x=>x.codigo===codigo);if(!p)return;
+  setTimeout(()=>{
+    const m={['p-codigo-size']:p.codigo_size||'13px',['p-codigo-cor']:p.codigo_cor||'#3d8ef0',['p-nome-size']:p.nome_size||'14px',['p-nome-cor']:p.nome_cor||'#e8eaf0',['p-nome-bold']:p.nome_bold||'600'};
+    Object.entries(m).forEach(([id,v])=>{const el=document.getElementById(id);if(el)el.value=v;});
+  },50);
+};
+const _origSalvar=salvarPerfil;
+salvarPerfil=async function(){
+  const id=document.getElementById('edit-perfil-id').value;
+  const codigo=document.getElementById('p-codigo').value.trim().toUpperCase();
+  const nome=document.getElementById('p-nome').value.trim();
+  if(!codigo){toast('Código obrigatório','err');return;}
+  const coresRows=document.querySelectorAll('.cor-row');
+  const cores=[];
+  coresRows.forEach(r=>{const n=r.querySelector('.cor-nome').value.trim();const h=r.querySelector('.cor-hex').value;if(n)cores.push({nome:n,hex:h});});
+  const payloadBase={
+    nome,
+    categoria_id:document.getElementById('p-categoria').value||null,
+    bitola:document.getElementById('p-bitola').value.trim(),
+    descricao:document.getElementById('p-descricao').value.trim(),
+    cores:JSON.stringify(cores),
+    imagem:imgBase64||(id?perfis.find(p=>p.codigo===id)?.imagem:null),
+    codigo_size:document.getElementById('p-codigo-size')?.value||'13px',
+    codigo_cor:document.getElementById('p-codigo-cor')?.value||'#3d8ef0',
+    nome_size:document.getElementById('p-nome-size')?.value||'14px',
+    nome_cor:document.getElementById('p-nome-cor')?.value||'#e8eaf0',
+    nome_bold:document.getElementById('p-nome-bold')?.value||'600',
+  };
+  if(id){
+    if(codigo!==id){
+      const{error:errIns}=await sb.from('ecg_perfis').insert([{codigo,...payloadBase}]);
+      if(errIns){toast('Erro ao criar novo código: '+errIns.message,'err');return;}
+      const{error:errHist}=await sb.from('ecg_historico_preco').update({codigo_perfil:codigo}).eq('codigo_perfil',id);
+      if(errHist){toast('Erro ao migrar histórico: '+errHist.message,'err');return;}
+      const{error:errDel}=await sb.from('ecg_perfis').delete().eq('codigo',id);
+      if(errDel){toast('Erro ao remover código antigo: '+errDel.message,'err');return;}
+    }else{
+      const{error}=await sb.from('ecg_perfis').update(payloadBase).eq('codigo',id);
+      if(error){toast('Erro ao salvar: '+error.message,'err');return;}
+    }
+  }else{
+    const{error}=await sb.from('ecg_perfis').insert([{codigo,...payloadBase}]);
+    if(error){toast('Erro ao salvar: '+error.message,'err');return;}
+  }
+  toast('Perfil salvo!');closeModal('modal-perfil');
+  await loadPerfis();await loadHistorico();renderPerfis();renderDashboard();limparFormPerfil();
+};
+
+</script>
 <style>
   @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap');
 
@@ -413,6 +630,88 @@
     .main { padding: 14px; }
     .nav { padding: 0 14px; overflow-x: auto; }
   }
+
+  /* ── LIGHTBOX ── */
+  .lightbox{display:none;position:fixed;inset:0;background:rgba(0,0,0,.88);z-index:500;align-items:center;justify-content:center;cursor:zoom-out;}
+  .lightbox.open{display:flex;}
+  .lightbox img{max-width:90vw;max-height:90vh;object-fit:contain;border-radius:12px;box-shadow:0 20px 80px rgba(0,0,0,.8);}
+
+  /* ── NAV SEP ── */
+  .nav-sep{width:1px;background:var(--border);margin:8px 6px;flex-shrink:0;}
+
+  /* ── TIPOLOGIAS ── */
+  .tip-shell{display:grid;grid-template-columns:240px 1fr;min-height:calc(100vh - 110px);}
+  .tip-sidebar{background:var(--surface);border-right:1px solid var(--border);padding:14px 0;}
+  .tip-sidebar-label{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:1px;color:var(--muted);padding:0 14px;margin-bottom:6px;}
+  .tip-tab{display:flex;align-items:center;gap:8px;padding:10px 14px;cursor:pointer;border-left:3px solid transparent;transition:all .15s;color:var(--muted);font-size:13px;font-weight:500;}
+  .tip-tab:hover{background:rgba(61,142,240,.07);color:var(--text);}
+  .tip-tab.active{background:rgba(61,142,240,.1);border-left-color:var(--accent);color:var(--accent);}
+  .tip-tab-icon{font-size:15px;flex-shrink:0;}
+  .tip-tab-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .tip-tab-count{background:var(--border);border-radius:20px;padding:1px 7px;font-size:10px;font-family:'JetBrains Mono',monospace;flex-shrink:0;}
+  .tip-new-btn{display:flex;align-items:center;gap:8px;padding:10px 14px;cursor:pointer;color:var(--accent2);font-size:13px;font-weight:500;border-top:1px solid var(--border);margin-top:8px;}
+  .tip-new-btn:hover{background:rgba(34,211,165,.07);}
+  .tip-main{padding:20px;}
+  .medidas-panel{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:18px 22px;margin-bottom:18px;display:flex;align-items:center;gap:20px;flex-wrap:wrap;justify-content:space-between;}
+  .medida-field{display:flex;flex-direction:column;gap:4px;}
+  .medida-label{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.7px;color:var(--muted);}
+  .medida-input{background:var(--surface);border:1px solid var(--border);border-radius:9px;padding:8px 12px;color:var(--text);font-family:'JetBrains Mono',monospace;font-size:17px;font-weight:600;width:120px;outline:none;transition:border-color .15s;}
+  .medida-input:focus{border-color:var(--accent);}
+  .calc-btn{background:linear-gradient(135deg,var(--accent),#2b7de0);border:none;border-radius:9px;padding:10px 20px;color:#fff;font-family:'Inter',sans-serif;font-size:13px;font-weight:600;cursor:pointer;transition:opacity .15s;white-space:nowrap;margin-top:18px;}
+  .calc-btn:hover{opacity:.88;}
+  .resumo-bar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px;}
+  .resumo-card{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:12px 16px;flex:1;min-width:120px;}
+  .resumo-label{font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px;}
+  .resumo-value{font-family:'JetBrains Mono',monospace;font-size:22px;font-weight:700;margin-top:4px;color:var(--accent);}
+  .resumo-sub{font-size:10px;color:var(--muted);margin-top:2px;}
+  .tip-legenda{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px;}
+  .leg-item{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--muted);}
+  .leg-dot{width:8px;height:8px;border-radius:50%;}
+  .tip-table-hdr{display:grid;grid-template-columns:28px 52px 1fr 70px 160px 100px 100px 70px;align-items:center;padding:7px 0;background:var(--surface);border:1px solid var(--border);border-radius:8px 8px 0 0;}
+  .th-tip{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);padding:0 8px;}
+  .th-tip.center{text-align:center;}
+  .th-tip.right{text-align:right;}
+  .tip-grupo{margin-bottom:10px;border:1px solid var(--border);border-radius:10px;overflow:hidden;}
+  .tip-grupo-hdr{display:flex;align-items:center;gap:8px;padding:10px 14px;background:var(--card);cursor:pointer;user-select:none;border-bottom:1px solid var(--border);}
+  .grupo-dot{width:9px;height:9px;border-radius:50%;flex-shrink:0;}
+  .grupo-title-txt{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.7px;}
+  .grupo-cnt{margin-left:auto;font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--muted);}
+  .grupo-edit-btn{background:var(--border);border:none;color:var(--muted);border-radius:5px;padding:3px 7px;font-size:10px;cursor:pointer;}
+  .grupo-edit-btn:hover{color:var(--text);}
+  .grupo-del-btn{background:transparent;border:none;color:var(--muted);border-radius:5px;padding:3px 6px;font-size:11px;cursor:pointer;}
+  .grupo-del-btn:hover{color:var(--danger);}
+  .grupo-chev{font-size:9px;color:var(--muted);transition:transform .2s;}
+  .tip-grupo.collapsed .grupo-chev{transform:rotate(-90deg);}
+  .tip-grupo.collapsed .grupo-body-tip{display:none;}
+  .grupo-body-tip{background:var(--bg);}
+  .grupo-add-row{padding:8px 14px;border-top:1px dashed var(--border);}
+  .tip-perf-row{display:grid;grid-template-columns:28px 52px 1fr 70px 160px 100px 100px 70px;align-items:center;border-bottom:1px solid var(--border);transition:background .1s;min-height:52px;}
+  .tip-perf-row:last-child{border-bottom:none;}
+  .tip-perf-row:hover{background:rgba(61,142,240,.04);}
+  .pr-idx{font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--border);text-align:center;font-weight:600;}
+  .pr-thumb{width:44px;height:44px;border-radius:6px;object-fit:contain;background:#1e2a3a;border:1px solid var(--border);display:flex;align-items:center;justify-content:center;overflow:hidden;cursor:zoom-in;flex-shrink:0;margin:4px;}
+  .pr-thumb img{width:100%;height:100%;object-fit:contain;}
+  .pr-thumb-ph{font-size:18px;color:var(--border);}
+  .pr-info-tip{padding:8px 10px;}
+  .pr-codigo-tip{font-family:'JetBrains Mono',monospace;font-size:12px;font-weight:600;color:var(--accent);}
+  .pr-funcao-tip{font-size:11px;color:var(--muted);margin-top:1px;}
+  .pr-qtd-tip{text-align:center;font-family:'JetBrains Mono',monospace;font-size:13px;font-weight:600;}
+  .pr-formula-tip{padding:0 10px;font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--warn);border-left:1px solid var(--border);border-right:1px solid var(--border);height:100%;display:flex;align-items:center;}
+  .pr-result-tip{padding:0 12px;text-align:right;border-right:1px solid var(--border);}
+  .pr-result-val{font-family:'JetBrains Mono',monospace;font-size:15px;font-weight:700;color:var(--accent2);}
+  .pr-result-unit{font-size:10px;color:var(--muted);}
+  .pr-result-tip.empty .pr-result-val{color:var(--border);}
+  .pr-barras-tip{padding:0 12px;text-align:right;border-right:1px solid var(--border);}
+  .pr-barras-val{font-family:'JetBrains Mono',monospace;font-size:14px;font-weight:600;}
+  .pr-barras-sub{font-size:10px;color:var(--muted);}
+  .pr-barras-tip.empty .pr-barras-val{color:var(--border);}
+  .pr-acoes-tip{display:flex;gap:4px;padding:0 6px;justify-content:center;}
+  .pr-act-btn{background:transparent;border:none;color:var(--muted);cursor:pointer;padding:4px;border-radius:5px;font-size:13px;transition:all .15s;}
+  .pr-act-btn:hover{background:var(--border);color:var(--text);}
+  .pr-act-btn.del:hover{color:var(--danger);}
+  .preco-tip-badge{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:5px;font-family:'JetBrains Mono',monospace;font-size:10px;background:rgba(34,211,165,.1);color:var(--accent2);border:1px solid rgba(34,211,165,.2);margin-left:6px;}
+  .tip-actions-bar{display:flex;gap:6px;flex-wrap:wrap;}
+  .img-preview{width:100%;height:120px;object-fit:contain;border-radius:8px;margin-top:10px;background:#2a2f3f;}
 </style>
 </head>
 <body>
@@ -430,13 +729,15 @@
 
 <!-- NAV -->
 <div class="nav">
-  <div class="nav-tab active" onclick="goTab('dashboard')">📊 Dashboard</div>
-  <div class="nav-tab" onclick="goTab('perfis')">🗂️ Perfis</div>
-  <div class="nav-tab" onclick="goTab('historico')">📈 Histórico</div>
-  <div class="nav-tab" onclick="goTab('ranking')">🏆 Ranking Altas</div>
-  <div class="nav-tab" onclick="goTab('fornecedores')">🏭 Fornecedores</div>
-  <div class="nav-tab" onclick="goTab('conferencia')">🔍 Conferir Nota</div>
-  <div class="nav-tab" onclick="goTab('categorias')">🏷️ Categorias</div>
+  <div class="nav-tab active" onclick="goTab('dashboard',this)">📊 Dashboard</div>
+  <div class="nav-tab" onclick="goTab('perfis',this)">🗂️ Perfis</div>
+  <div class="nav-tab" onclick="goTab('historico',this)">📈 Histórico</div>
+  <div class="nav-tab" onclick="goTab('ranking',this)">🏆 Ranking Altas</div>
+  <div class="nav-tab" onclick="goTab('fornecedores',this)">🏭 Fornecedores</div>
+  <div class="nav-tab" onclick="goTab('conferencia',this)">🔍 Conferir Nota</div>
+  <div class="nav-tab" onclick="goTab('categorias',this)">🏷️ Categorias</div>
+  <div class="nav-sep"></div>
+  <div class="nav-tab" onclick="goTab('tipologias',this)">🪟 Tipologias</div>
 </div>
 
 <div class="main">
@@ -645,6 +946,15 @@
     <div id="cat-list" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px"></div>
   </div>
 
+
+  <!-- ════════════════════ TIPOLOGIAS ════════════════════ -->
+  <div class="page" id="page-tipologias">
+    <div class="tip-shell">
+      <nav class="tip-sidebar" id="tip-sidebar"></nav>
+      <div class="tip-main" id="tip-main"><div class="empty"><div class="empty-icon">🪟</div><p>Selecione ou crie uma tipologia</p></div></div>
+    </div>
+  </div>
+
 </div><!-- /main -->
 
 <!-- ════════════════ MODAIS ════════════════ -->
@@ -833,6 +1143,90 @@
   </div>
 </div>
 
+
+<!-- ═══ LIGHTBOX ═══ -->
+<div class="lightbox" id="lightbox" onclick="closeLightbox()">
+  <img id="lightbox-img" src="" alt="">
+</div>
+
+<!-- ═══ MODAL TIPOLOGIA ═══ -->
+<div class="modal-overlay" id="modal-tip">
+  <div class="modal" style="max-width:440px">
+    <div class="modal-header"><span class="modal-title" id="modal-tip-title">Nova Tipologia</span><button class="modal-close" onclick="closeModal('modal-tip')">✕</button></div>
+    <input type="hidden" id="tip-edit-id">
+    <div class="form-grid">
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">Nome *</label><input class="form-input" id="tip-nome" placeholder="Janela Correr 2 Folhas"></div>
+        <div class="form-group"><label class="form-label">Ícone (emoji)</label><input class="form-input" id="tip-icon" placeholder="🪟" style="font-size:20px;text-align:center;"></div>
+      </div>
+      <div class="form-group"><label class="form-label">Descrição</label><textarea class="form-textarea" id="tip-desc" placeholder="Descrição opcional..."></textarea></div>
+    </div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:18px">
+      <button class="btn btn-secondary" onclick="closeModal('modal-tip')">Cancelar</button>
+      <button class="btn btn-primary" onclick="salvarTipologia()">💾 Salvar</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ MODAL GRUPO ═══ -->
+<div class="modal-overlay" id="modal-grupo">
+  <div class="modal" style="max-width:400px">
+    <div class="modal-header"><span class="modal-title" id="modal-grupo-title">Novo Grupo</span><button class="modal-close" onclick="closeModal('modal-grupo')">✕</button></div>
+    <input type="hidden" id="grupo-edit-id">
+    <input type="hidden" id="grupo-tip-id">
+    <div class="form-grid">
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">Nome *</label><input class="form-input" id="grupo-nome" placeholder="Marco, Trilho…"></div>
+        <div class="form-group"><label class="form-label">Ordem</label><input class="form-input" id="grupo-ordem" type="number" value="1" min="1"></div>
+      </div>
+      <div class="form-group"><label class="form-label">Cor</label><div class="swatch-grid" id="grupo-swatches"></div><input type="hidden" id="grupo-cor" value="#4f8ef7"></div>
+    </div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:18px">
+      <button class="btn btn-secondary" onclick="closeModal('modal-grupo')">Cancelar</button>
+      <button class="btn btn-primary" onclick="salvarGrupo()">💾 Salvar</button>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ MODAL PERFIL TIPOLOGIA ═══ -->
+<div class="modal-overlay" id="modal-tip-perfil">
+  <div class="modal" style="max-width:560px">
+    <div class="modal-header"><span class="modal-title" id="modal-tip-perfil-title">Novo Perfil</span><button class="modal-close" onclick="closeModal('modal-tip-perfil')">✕</button></div>
+    <input type="hidden" id="tip-perfil-edit-id">
+    <input type="hidden" id="tip-perfil-grupo-id">
+    <div class="form-grid">
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">Código *</label><input class="form-input" style="font-family:'JetBrains Mono',monospace" id="tp-codigo" placeholder="SU-003-LAGUNA"></div>
+        <div class="form-group"><label class="form-label">Função</label><input class="form-input" id="tp-funcao" placeholder="Marco Lateral"></div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">Quantidade</label><input class="form-input" style="font-family:'JetBrains Mono',monospace" id="tp-qtd" type="number" min="1" value="1"></div>
+        <div class="form-group"><label class="form-label">Fórmula *</label><input class="form-input" style="font-family:'JetBrains Mono',monospace" id="tp-formula" placeholder="M2-3  ou  (M1-130)/2"></div>
+      </div>
+      <div style="padding:10px 12px;background:var(--surface);border-radius:8px;border:1px solid var(--border);">
+        <div style="font-size:10px;color:var(--muted);font-weight:700;text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px;">Variáveis</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <span style="font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--warn);background:rgba(240,168,50,.1);padding:2px 8px;border-radius:4px;">M1 = Largura</span>
+          <span style="font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--warn);background:rgba(240,168,50,.1);padding:2px 8px;border-radius:4px;">M2 = Altura</span>
+          <span style="font-size:11px;color:var(--muted);">Ops: + − * / ( )</span>
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Foto do Perfil</label>
+        <div class="img-upload" onclick="document.getElementById('tp-img-input').click()">
+          <input type="file" id="tp-img-input" accept="image/*" onchange="handleTpImg(event)">
+          <div id="tp-img-label">📷 Clique para adicionar foto</div>
+          <img id="tp-img-preview" class="img-preview" style="display:none">
+        </div>
+      </div>
+    </div>
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:18px">
+      <button class="btn btn-secondary" onclick="closeModal('modal-tip-perfil')">Cancelar</button>
+      <button class="btn btn-primary" onclick="salvarTipPerfil()">💾 Salvar</button>
+    </div>
+  </div>
+</div>
+
 <!-- Toast -->
 <div class="toast" id="toast"></div>
 
@@ -893,11 +1287,12 @@ async function loadCategorias(){
 // ══════════════════════════════════════════════
 //  NAVEGAÇÃO
 // ══════════════════════════════════════════════
-function goTab(id){
+function goTab(id,el){
   document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
   document.querySelectorAll('.nav-tab').forEach(t => t.classList.remove('active'));
   document.getElementById('page-'+id).classList.add('active');
-  event.currentTarget.classList.add('active');
+  if(el) el.classList.add('active'); else if(event?.currentTarget) event.currentTarget.classList.add('active');
+  if(id==='tipologias'&&tipologias.length&&!tipAtual) selecionarTipologia(tipologias[0].id);
 }
 function openModal(id){
   document.getElementById(id).classList.add('open');
@@ -1051,12 +1446,12 @@ function renderPerfis(){
     }).join('');
 
     return `<div class="perfil-card" onclick="abrirDetalhe('${p.codigo}')">
-      <div class="perfil-img">
+      <div class="perfil-img" onclick="event.stopPropagation();${p.imagem?`openLightbox('${p.imagem}')`:''}" title="${p.imagem?'Ampliar foto':'Sem foto'}">
         ${p.imagem ? `<img src="${p.imagem}" alt="${p.codigo}">` : '📐'}
       </div>
       <div class="perfil-body">
-        <div class="perfil-code">${p.codigo}</div>
-        <div class="perfil-name">${p.nome||'—'}</div>
+        <div style="font-family:'JetBrains Mono',monospace;font-weight:600;font-size:${p.codigo_size||'13px'};color:${p.codigo_cor||'var(--accent)'}">${p.codigo}</div>
+        <div style="font-weight:${p.nome_bold||'600'};font-size:${p.nome_size||'14px'};color:${p.nome_cor||'var(--text)'};margin-top:2px">${p.nome||'—'}</div>
         <div class="perfil-meta">
           ${catObj?`<span class="badge badge-cat" style="background:${catObj.cor}20;color:${catObj.cor};border-color:${catObj.cor}40">${catObj.nome}</span>`:''}
           ${p.bitola?`<span class="badge badge-same">${p.bitola}</span>`:''}
@@ -1761,7 +2156,7 @@ function abrirDetalhe(codigo){
 
   document.getElementById('detalhe-titulo').textContent = `${p.codigo} — ${p.nome||''}`;
   document.getElementById('detalhe-corpo').innerHTML = `
-    ${p.imagem?`<div style="width:100%;height:160px;background:#2a2f3f;border-radius:10px;margin-bottom:16px;display:flex;align-items:center;justify-content:center;overflow:hidden"><img src="${p.imagem}" style="max-width:100%;max-height:100%;object-fit:contain;padding:12px"></div>`:''}
+    ${p.imagem?`<div style="width:100%;height:160px;background:#2a2f3f;border-radius:10px;margin-bottom:16px;display:flex;align-items:center;justify-content:center;overflow:hidden;cursor:zoom-in" onclick="openLightbox('${p.imagem}')"><img src="${p.imagem}" style="max-width:100%;max-height:100%;object-fit:contain;padding:12px"></div>`:''}
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
       ${cat?`<span class="badge badge-cat" style="background:${cat.cor}20;color:${cat.cor};border-color:${cat.cor}40">${cat.nome}</span>`:''}
       ${p.bitola?`<span class="badge badge-same">⚙️ ${p.bitola}</span>`:''}
@@ -1820,6 +2215,223 @@ function abrirModalNovoPerfil(){
   renderCatSwatches();
   openModal('modal-perfil');
 }
+
+// ══════════════════════════════════════════════
+//  ESTADO TIPOLOGIAS
+// ══════════════════════════════════════════════
+let tipologias=[],grupos=[],tipPerfis=[],tipAtual=null,tipResultados={},tpImgBase64=null;
+const CORES_GRUPO=['#4f8ef7','#20c997','#a78bfa','#fb923c','#f472b6','#34d399','#f0a832','#f05252','#60a5fa','#94a3b8'];
+
+// Loaders tipologias
+async function loadTipologias(){const{data}=await sb.from('tip_tipologias').select('*').order('criado_em');tipologias=data||[];}
+async function loadGrupos(){const{data}=await sb.from('tip_grupos').select('*').order('ordem');grupos=data||[];}
+async function loadTipPerfis(){const{data}=await sb.from('tip_perfis').select('*').order('ordem');tipPerfis=data||[];}
+
+// Estender init para carregar tipologias
+const _origInit=window._initDone;
+(async function loadTipData(){await Promise.all([loadTipologias(),loadGrupos(),loadTipPerfis()]);renderTipSidebar();})();
+
+// ── LIGHTBOX ──
+function openLightbox(src){document.getElementById('lightbox-img').src=src;document.getElementById('lightbox').classList.add('open');}
+function closeLightbox(){document.getElementById('lightbox').classList.remove('open');}
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeLightbox();['modal-tip','modal-grupo','modal-tip-perfil'].forEach(id=>closeModal(id));}});
+['modal-tip','modal-grupo','modal-tip-perfil'].forEach(id=>{document.getElementById(id)?.addEventListener('click',e=>{if(e.target===e.currentTarget)closeModal(id);});});
+
+// ── SIDEBAR ──
+function renderTipSidebar(){
+  const el=document.getElementById('tip-sidebar');
+  const tabs=tipologias.map(t=>{const gs=grupos.filter(g=>g.tipologia_id===t.id);const cnt=tipPerfis.filter(p=>gs.some(g=>g.id===p.grupo_id)).length;return`<div class="tip-tab ${tipAtual?.id===t.id?'active':''}" id="stab-${t.id}" onclick="selecionarTipologia('${t.id}')"><span class="tip-tab-icon">${t.icon||'🪟'}</span><span class="tip-tab-name">${t.nome}</span><span class="tip-tab-count">${cnt}</span></div>`;}).join('');
+  el.innerHTML=`<div class="tip-sidebar-label">Tipologias</div>${tabs}<div class="tip-new-btn" onclick="abrirModalTip()">＋ Nova Tipologia</div>`;
+}
+
+function selecionarTipologia(id){
+  tipAtual=tipologias.find(t=>t.id===id)||null;tipResultados={};
+  document.querySelectorAll('.tip-tab').forEach(t=>t.classList.remove('active'));
+  document.getElementById('stab-'+id)?.classList.add('active');
+  renderTipMain();
+}
+
+// ── RENDER MAIN TIPOLOGIAS ──
+function renderTipMain(){
+  const tip=tipAtual;const el=document.getElementById('tip-main');
+  if(!tip){el.innerHTML='<div class="empty"><div class="empty-icon">🪟</div><p>Selecione uma tipologia</p></div>';return;}
+  const meuGrupos=grupos.filter(g=>g.tipologia_id===tip.id).sort((a,b)=>a.ordem-b.ordem);
+  const meusPerfis=tipPerfis.filter(p=>meuGrupos.some(g=>g.id===p.grupo_id));
+  const totalBarras=Object.keys(tipResultados).filter(k=>k!=='_M1'&&k!=='_M2').length>0
+    ?meusPerfis.reduce((acc,p)=>{const mm=tipResultados[p.id];if(!mm||mm<=0)return acc;return acc+Math.ceil((p.qtd*mm)/6000);},0):null;
+  let idxGlobal=0;
+  el.innerHTML=`
+    <div class="medidas-panel">
+      <div>
+        <div style="font-size:18px;font-weight:700">${tip.icon||'🪟'} ${tip.nome}</div>
+        <div style="font-size:11px;color:var(--muted);margin-top:2px">${tip.descricao||'Informe M1 e M2 para calcular'}</div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:10px;align-items:flex-end">
+        <div style="display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap">
+          <div class="medida-field"><div class="medida-label">M1 — Largura</div><input class="medida-input" id="inp-M1" type="number" min="0" placeholder="1200" value="${tipResultados._M1||''}" onkeydown="if(event.key==='Enter')tipCalcular()"></div>
+          <span style="font-size:11px;color:var(--muted);margin-bottom:10px">mm</span>
+          <div class="medida-field"><div class="medida-label">M2 — Altura</div><input class="medida-input" id="inp-M2" type="number" min="0" placeholder="1500" value="${tipResultados._M2||''}" onkeydown="if(event.key==='Enter')tipCalcular()"></div>
+          <span style="font-size:11px;color:var(--muted);margin-bottom:10px">mm</span>
+          <button class="calc-btn" onclick="tipCalcular()">⚡ Calcular</button>
+        </div>
+        <div class="tip-actions-bar">
+          <button class="btn btn-secondary btn-sm" onclick="abrirModalGrupo(null,'${tip.id}')">＋ Grupo</button>
+          <button class="btn btn-secondary btn-sm" onclick="abrirModalTip('${tip.id}')">✏️ Editar</button>
+          <button class="btn btn-danger btn-sm" onclick="deletarTipologia('${tip.id}')">🗑</button>
+        </div>
+      </div>
+    </div>
+    <div class="resumo-bar">
+      <div class="resumo-card"><div class="resumo-label">Grupos</div><div class="resumo-value">${meuGrupos.length}</div><div class="resumo-sub">subclasses</div></div>
+      <div class="resumo-card"><div class="resumo-label">Perfis</div><div class="resumo-value">${meusPerfis.length}</div><div class="resumo-sub">linhas</div></div>
+      <div class="resumo-card"><div class="resumo-label">Peças totais</div><div class="resumo-value">${meusPerfis.reduce((a,p)=>a+(p.qtd||1),0)}</div><div class="resumo-sub">unidades</div></div>
+      <div class="resumo-card"><div class="resumo-label">Barras</div><div class="resumo-value" style="color:var(--accent2)">${totalBarras!==null?totalBarras:'—'}</div><div class="resumo-sub">${totalBarras!==null?'de 6m':'calcule'}</div></div>
+    </div>
+    <div class="tip-legenda">${meuGrupos.map(g=>`<div class="leg-item"><div class="leg-dot" style="background:${g.cor||'#4f8ef7'}"></div>${g.nome}</div>`).join('')}</div>
+    <div class="tip-table-hdr">
+      <div class="th-tip center">#</div><div class="th-tip center">Foto</div>
+      <div class="th-tip" style="padding-left:10px">Código / Função</div>
+      <div class="th-tip center">Qtd</div><div class="th-tip" style="padding-left:10px">Fórmula</div>
+      <div class="th-tip right" style="padding-right:12px">Comprimento</div>
+      <div class="th-tip right" style="padding-right:12px">Barras</div>
+      <div class="th-tip center">Ações</div>
+    </div>
+    ${meuGrupos.length===0?'<div class="empty"><div class="empty-icon">📦</div><p>Nenhum grupo. Clique em "＋ Grupo".</p></div>':
+      meuGrupos.map(g=>{
+        const gperfis=tipPerfis.filter(p=>p.grupo_id===g.id).sort((a,b)=>(a.ordem||0)-(b.ordem||0));
+        return`<div class="tip-grupo" id="tgrupo-${g.id}">
+          <div class="tip-grupo-hdr" onclick="toggleTipGrupo('${g.id}')">
+            <div class="grupo-dot" style="background:${g.cor||'#4f8ef7'}"></div>
+            <span class="grupo-title-txt" style="color:${g.cor||'#4f8ef7'}">${g.nome}</span>
+            <span class="grupo-cnt">${gperfis.length} perfil(s)</span>
+            <button class="grupo-edit-btn" onclick="event.stopPropagation();abrirModalGrupo('${g.id}','${tip.id}')">✏️ editar</button>
+            <button class="grupo-del-btn" onclick="event.stopPropagation();deletarGrupo('${g.id}')">🗑</button>
+            <span class="grupo-chev">▼</span>
+          </div>
+          <div class="grupo-body-tip">
+            ${gperfis.map(p=>{
+              idxGlobal++;
+              const mm=tipResultados[p.id];const temMm=mm!==undefined&&mm!==null&&!isNaN(mm)&&mm>0;
+              const barras=temMm?Math.ceil((p.qtd*mm)/6000):null;
+              const pm=perfis.find(x=>x.codigo===p.codigo);
+              const ult=historico.filter(h=>h.codigo_perfil===p.codigo).sort((a,b)=>new Date(b.data_registro)-new Date(a.data_registro))[0];
+              const precoB=ult?`<span style="display:inline-flex;align-items:center;padding:2px 7px;border-radius:5px;font-family:'JetBrains Mono',monospace;font-size:10px;background:rgba(34,211,165,.1);color:var(--accent2);border:1px solid rgba(34,211,165,.2);margin-left:6px">R$ ${fmtR(ult.preco_novo)}/barra</span>`:'';
+              const imgSrc=p.imagem||pm?.imagem||'';
+              return`<div class="tip-perf-row">
+                <div class="pr-idx">${idxGlobal}</div>
+                <div class="pr-thumb" onclick="${imgSrc?`openLightbox('${imgSrc}')`:''}" style="${imgSrc?'cursor:zoom-in':''}">
+                  ${imgSrc?`<img src="${imgSrc}" alt="${p.codigo}">`:`<span class="pr-thumb-ph">📐</span>`}
+                </div>
+                <div class="pr-info-tip">
+                  <div class="pr-codigo-tip">${p.codigo}${precoB}</div>
+                  <div class="pr-funcao-tip">${p.funcao||''}</div>
+                </div>
+                <div class="pr-qtd-tip">${p.qtd||1}×</div>
+                <div class="pr-formula-tip">${p.formula||'—'}</div>
+                <div class="pr-result-tip ${temMm?'':'empty'}"><div class="pr-result-val">${temMm?mm.toFixed(0):'—'}</div><div class="pr-result-unit">${temMm?'mm':''}</div></div>
+                <div class="pr-barras-tip ${barras?'':'empty'}"><div class="pr-barras-val">${barras!==null?barras:'—'}</div><div class="pr-barras-sub">${barras!==null?'barra'+(barras>1?'s':''):''}</div></div>
+                <div class="pr-acoes-tip">
+                  <button class="pr-act-btn" onclick="abrirModalTipPerfil('${g.id}','${p.id}')">✏️</button>
+                  <button class="pr-act-btn del" onclick="deletarTipPerfil('${p.id}')">🗑</button>
+                </div>
+              </div>`;
+            }).join('')}
+            <div class="grupo-add-row"><button class="btn btn-secondary btn-sm" onclick="abrirModalTipPerfil('${g.id}',null)">＋ Perfil</button></div>
+          </div>
+        </div>`;
+      }).join('')}`;
+}
+
+function tipCalcular(){
+  if(!tipAtual)return;
+  const M1=parseFloat(document.getElementById('inp-M1')?.value);
+  const M2=parseFloat(document.getElementById('inp-M2')?.value);
+  if(!M1||!M2||M1<=0||M2<=0){toast('Informe M1 e M2 válidos','err');return;}
+  const gs=grupos.filter(g=>g.tipologia_id===tipAtual.id);
+  const ps=tipPerfis.filter(p=>gs.some(g=>g.id===p.grupo_id));
+  tipResultados={_M1:M1,_M2:M2};
+  ps.forEach(p=>{try{let e=(p.formula||'0').replace(/M1/g,M1).replace(/M2/g,M2);tipResultados[p.id]=Math.round(Function('"use strict";return ('+e+')')());}catch(ex){tipResultados[p.id]=null;}});
+  renderTipMain();toast('✅ M1='+M1+'mm · M2='+M2+'mm');
+}
+function toggleTipGrupo(id){document.getElementById('tgrupo-'+id)?.classList.toggle('collapsed');}
+
+// ── CRUD TIPOLOGIA ──
+function abrirModalTip(id){const t=id?tipologias.find(x=>x.id===id):null;document.getElementById('modal-tip-title').textContent=t?'Editar Tipologia':'Nova Tipologia';document.getElementById('tip-edit-id').value=t?.id||'';document.getElementById('tip-nome').value=t?.nome||'';document.getElementById('tip-icon').value=t?.icon||'🪟';document.getElementById('tip-desc').value=t?.descricao||'';openModal('modal-tip');}
+async function salvarTipologia(){const id=document.getElementById('tip-edit-id').value;const nome=document.getElementById('tip-nome').value.trim();if(!nome){toast('Nome obrigatório','err');return;}const payload={nome,icon:document.getElementById('tip-icon').value||'🪟',descricao:document.getElementById('tip-desc').value.trim()};if(id){await sb.from('tip_tipologias').update(payload).eq('id',id);}else{const{data}=await sb.from('tip_tipologias').insert([payload]).select();if(data?.[0])tipAtual=data[0];}toast('Tipologia salva!');closeModal('modal-tip');await loadTipologias();if(!tipAtual&&tipologias.length)tipAtual=tipologias[0];renderTipSidebar();renderTipMain();}
+async function deletarTipologia(id){if(!confirm('Remover tipologia e todos os grupos/perfis?'))return;const gs=grupos.filter(g=>g.tipologia_id===id).map(g=>g.id);if(gs.length)await sb.from('tip_perfis').delete().in('grupo_id',gs);await sb.from('tip_grupos').delete().eq('tipologia_id',id);await sb.from('tip_tipologias').delete().eq('id',id);toast('Removida');await loadTipologias();await loadGrupos();await loadTipPerfis();tipAtual=tipologias[0]||null;renderTipSidebar();renderTipMain();}
+
+// ── CRUD GRUPO ──
+function renderGrupoSwatches(sel){const wrap=document.getElementById('grupo-swatches');wrap.innerHTML=CORES_GRUPO.map(c=>`<div class="swatch ${c===sel?'selected':''}" style="background:${c}" onclick="selGrupoCor('${c}',this)"></div>`).join('');document.getElementById('grupo-cor').value=sel;}
+function selGrupoCor(hex,el){document.querySelectorAll('#grupo-swatches .swatch').forEach(s=>s.classList.remove('selected'));el.classList.add('selected');document.getElementById('grupo-cor').value=hex;}
+function abrirModalGrupo(id,tipId){const g=id?grupos.find(x=>x.id===id):null;document.getElementById('modal-grupo-title').textContent=g?'Editar Grupo':'Novo Grupo';document.getElementById('grupo-edit-id').value=g?.id||'';document.getElementById('grupo-tip-id').value=tipId||tipAtual?.id||'';document.getElementById('grupo-nome').value=g?.nome||'';document.getElementById('grupo-ordem').value=g?.ordem||1;renderGrupoSwatches(g?.cor||'#4f8ef7');openModal('modal-grupo');}
+async function salvarGrupo(){const id=document.getElementById('grupo-edit-id').value;const tipId=document.getElementById('grupo-tip-id').value;const nome=document.getElementById('grupo-nome').value.trim();if(!nome){toast('Nome obrigatório','err');return;}const payload={nome,cor:document.getElementById('grupo-cor').value,ordem:parseInt(document.getElementById('grupo-ordem').value)||1,tipologia_id:tipId};if(id){await sb.from('tip_grupos').update(payload).eq('id',id);}else{await sb.from('tip_grupos').insert([payload]);}toast('Grupo salvo!');closeModal('modal-grupo');await loadGrupos();renderTipMain();renderTipSidebar();}
+async function deletarGrupo(id){if(!confirm('Remover grupo e todos os seus perfis?'))return;await sb.from('tip_perfis').delete().eq('grupo_id',id);await sb.from('tip_grupos').delete().eq('id',id);toast('Grupo removido');await loadGrupos();await loadTipPerfis();renderTipMain();renderTipSidebar();}
+
+// ── CRUD PERFIL TIPOLOGIA ──
+function abrirModalTipPerfil(grupoId,id){const p=id?tipPerfis.find(x=>x.id===id):null;document.getElementById('modal-tip-perfil-title').textContent=p?'Editar Perfil':'Novo Perfil';document.getElementById('tip-perfil-edit-id').value=p?.id||'';document.getElementById('tip-perfil-grupo-id').value=grupoId||p?.grupo_id||'';document.getElementById('tp-codigo').value=p?.codigo||'';document.getElementById('tp-funcao').value=p?.funcao||'';document.getElementById('tp-qtd').value=p?.qtd||1;document.getElementById('tp-formula').value=p?.formula||'';tpImgBase64=null;if(p?.imagem){document.getElementById('tp-img-preview').src=p.imagem;document.getElementById('tp-img-preview').style.display='block';document.getElementById('tp-img-label').style.display='none';}else{document.getElementById('tp-img-preview').style.display='none';document.getElementById('tp-img-label').style.display='block';}openModal('modal-tip-perfil');}
+function handleTpImg(e){const file=e.target.files[0];if(!file)return;const reader=new FileReader();reader.onload=ev=>{tpImgBase64=ev.target.result;document.getElementById('tp-img-preview').src=tpImgBase64;document.getElementById('tp-img-preview').style.display='block';document.getElementById('tp-img-label').style.display='none';};reader.readAsDataURL(file);}
+async function salvarTipPerfil(){const id=document.getElementById('tip-perfil-edit-id').value;const grupoId=document.getElementById('tip-perfil-grupo-id').value;const codigo=document.getElementById('tp-codigo').value.trim().toUpperCase();if(!codigo){toast('Código obrigatório','err');return;}const ex=id?tipPerfis.find(p=>p.id===id):null;const payload={grupo_id:grupoId,codigo,funcao:document.getElementById('tp-funcao').value.trim(),qtd:parseInt(document.getElementById('tp-qtd').value)||1,formula:document.getElementById('tp-formula').value.trim(),imagem:tpImgBase64||ex?.imagem||null,ordem:ex?.ordem||(tipPerfis.filter(p=>p.grupo_id===grupoId).length+1)};if(id){await sb.from('tip_perfis').update(payload).eq('id',id);}else{await sb.from('tip_perfis').insert([payload]);}toast('Perfil salvo!');closeModal('modal-tip-perfil');await loadTipPerfis();renderTipMain();}
+async function deletarTipPerfil(id){if(!confirm('Remover este perfil?'))return;await sb.from('tip_perfis').delete().eq('id',id);toast('Removido');await loadTipPerfis();renderTipMain();}
+
+// ── ESTILOS PERSONALIZÁVEIS — limparForm e editar ──
+const _origLimpar=limparFormPerfil;
+limparFormPerfil=function(){
+  _origLimpar();
+  const els=['p-codigo-size','p-codigo-cor','p-nome-size','p-nome-cor','p-nome-bold'];
+  const defs=['13px','#3d8ef0','14px','#e8eaf0','600'];
+  els.forEach((id,i)=>{const el=document.getElementById(id);if(el)el.value=defs[i];});
+};
+const _origEditar=editarPerfil;
+editarPerfil=function(codigo){
+  _origEditar(codigo);
+  const p=perfis.find(x=>x.codigo===codigo);if(!p)return;
+  setTimeout(()=>{
+    const m={['p-codigo-size']:p.codigo_size||'13px',['p-codigo-cor']:p.codigo_cor||'#3d8ef0',['p-nome-size']:p.nome_size||'14px',['p-nome-cor']:p.nome_cor||'#e8eaf0',['p-nome-bold']:p.nome_bold||'600'};
+    Object.entries(m).forEach(([id,v])=>{const el=document.getElementById(id);if(el)el.value=v;});
+  },50);
+};
+const _origSalvar=salvarPerfil;
+salvarPerfil=async function(){
+  const id=document.getElementById('edit-perfil-id').value;
+  const codigo=document.getElementById('p-codigo').value.trim().toUpperCase();
+  const nome=document.getElementById('p-nome').value.trim();
+  if(!codigo){toast('Código obrigatório','err');return;}
+  const coresRows=document.querySelectorAll('.cor-row');
+  const cores=[];
+  coresRows.forEach(r=>{const n=r.querySelector('.cor-nome').value.trim();const h=r.querySelector('.cor-hex').value;if(n)cores.push({nome:n,hex:h});});
+  const payloadBase={
+    nome,
+    categoria_id:document.getElementById('p-categoria').value||null,
+    bitola:document.getElementById('p-bitola').value.trim(),
+    descricao:document.getElementById('p-descricao').value.trim(),
+    cores:JSON.stringify(cores),
+    imagem:imgBase64||(id?perfis.find(p=>p.codigo===id)?.imagem:null),
+    codigo_size:document.getElementById('p-codigo-size')?.value||'13px',
+    codigo_cor:document.getElementById('p-codigo-cor')?.value||'#3d8ef0',
+    nome_size:document.getElementById('p-nome-size')?.value||'14px',
+    nome_cor:document.getElementById('p-nome-cor')?.value||'#e8eaf0',
+    nome_bold:document.getElementById('p-nome-bold')?.value||'600',
+  };
+  if(id){
+    if(codigo!==id){
+      const{error:errIns}=await sb.from('ecg_perfis').insert([{codigo,...payloadBase}]);
+      if(errIns){toast('Erro ao criar novo código: '+errIns.message,'err');return;}
+      const{error:errHist}=await sb.from('ecg_historico_preco').update({codigo_perfil:codigo}).eq('codigo_perfil',id);
+      if(errHist){toast('Erro ao migrar histórico: '+errHist.message,'err');return;}
+      const{error:errDel}=await sb.from('ecg_perfis').delete().eq('codigo',id);
+      if(errDel){toast('Erro ao remover código antigo: '+errDel.message,'err');return;}
+    }else{
+      const{error}=await sb.from('ecg_perfis').update(payloadBase).eq('codigo',id);
+      if(error){toast('Erro ao salvar: '+error.message,'err');return;}
+    }
+  }else{
+    const{error}=await sb.from('ecg_perfis').insert([{codigo,...payloadBase}]);
+    if(error){toast('Erro ao salvar: '+error.message,'err');return;}
+  }
+  toast('Perfil salvo!');closeModal('modal-perfil');
+  await loadPerfis();await loadHistorico();renderPerfis();renderDashboard();limparFormPerfil();
+};
+
 </script>
 </body>
 </html>
